@@ -21,7 +21,7 @@ classifiers = [
     "Topic :: Database",
     "Typing :: Typed",
 ]
-dependencies = ["ingots>=0.34.0,<0.35"]
+dependencies = ["ingots>=0.39.0,<0.40"]
 
 [project.urls]
 repository = "https://github.com/ak-ingots/ingot-sql"
@@ -49,12 +49,17 @@ dev = [
     "flake8",
     "flake8-class-attributes-order",
     "flake8-pyproject",
+    "isort",
     "mypy",
 ]
 changelog = ["towncrier"]
 
 [tool.black]
 line-length = 88
+
+[tool.isort]
+profile = "black"
+known_local_folder = ["tests"]
 
 [tool.flake8]
 exclude = [".git", ".venv"]

@@ -5,13 +5,14 @@ import typing as t
 import unittest
 from unittest import mock
 
+from ingots.defaults import Project
+from ingots.defaults.cli import CommandRunner
+
 import ingot_sql
 from ingot_sql.__main__ import main
 from ingot_sql.logging import SqlLoggingUnit
 from ingot_sql.settings import SqlSettingsUnit
 from ingot_sql.settings.configs import SqlConfigs
-from ingots.defaults import Project
-from ingots.puer.cli import CommandRunner
 
 
 class ProjectTestCase(unittest.TestCase):
