@@ -11,8 +11,8 @@ from ingots.defaults.cli import CommandRunner
 import ingot_sql
 from ingot_sql.__main__ import main
 from ingot_sql.logging import SqlLoggingUnit
-from ingot_sql.settings import SqlSettingsUnit
-from ingot_sql.settings.configs import SqlConfigs
+from ingot_sql.settings import SqlConfigs, SqlSettingsUnit
+from ingot_sql.sql import SqlUnit
 
 
 class ProjectTestCase(unittest.TestCase):
@@ -35,6 +35,7 @@ class ProjectTestCase(unittest.TestCase):
         self.assertIs(ingot_sql.SqlProject.settings.cls, SqlSettingsUnit)
         self.assertIs(ingot_sql.SqlProject.logging.cls, SqlLoggingUnit)
         self.assertIs(SqlSettingsUnit.configs.cls, SqlConfigs)
+        self.assertIs(ingot_sql.SqlProject.sql.cls, SqlUnit)
 
     def test_the_configs_of_the_addon_are_read(self) -> None:
         os.environ["INGOT_SQL_LOGGING_LEVEL"] = "debug"
