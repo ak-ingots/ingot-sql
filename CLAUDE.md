@@ -6,18 +6,28 @@ repeat what README, `docs/` or the ADRs say: link to them.
 ## What this is
 
 `ingot-sql`: an addon of [Ingots](https://github.com/ak-ingots/ingots) for SQL
-databases. So far the skeleton; next, tables that are their records too,
-typical queries compiled to SQL you can read, raw SQL, and the base of the
-database addons.
+databases, not an ORM: a backend picked once as `sql.databases.default`, the
+transactions, statements and errors written once for any backend, SQLite in
+its contrib; MySQL and PostgreSQL are addons of their own on its base.
 A library (ADR 0003), Python >= 3.14, part of the
 [ak-ingots](https://github.com/ak-ingots) ecosystem; the meta repository
 `ingots-libs` holds the ecosystem-wide decisions in `docs/adr/`.
 
 ## Layout
 
-- `project.py`: `SqlProject`, with `SqlSettingsUnit` (`settings/`, the
-  configs `SQL_*` in `settings/configs.py`) and `SqlLoggingUnit`
-  (`logging/`, the logger `ingot_sql`).
+- `project.py`: `SqlProject`, with `SqlSettingsUnit` and the configs
+  `SQL_*` (`settings.py`), `SqlLoggingUnit` (`logging.py`, the logger
+  `ingot_sql`) and `SqlUnit` (`sql/`).
+- `sql/`: `SqlUnit`; `data.py`, `Sql` and `Statement`; `errors.py`;
+  `databases/`, `SqlDatabasesUnit` (the slot `default` abstract),
+  `BaseSqlDatabase` (`base.py`, the component, its pool, its final flow and
+  the hooks of a backend), `BaseSqlRunner` and `SqlTransaction` (`runners.py`).
+- `contrib/aiosqlite/`: SQLite under the extra `aiosqlite`, the same set a
+  backend addon gives: `SqliteDatabase`, `DefaultSqliteDatabase`,
+  `SqliteConfigs`, `SqliteSettingsUnit`, `SqliteSqlDatabasesUnit`,
+  `SqliteSqlUnit`, `SqliteProject`.
+- `testing/contracts/`: `SqlDatabaseContract`, run by `tests/test_aiosqlite.py`
+  on a file; `tests/test_readme.py` runs the README for consumers.
 - `python -m ingot_sql` runs the addon on its own (prefix `INGOT`).
 
 ## Commands
@@ -116,4 +126,5 @@ An addon extends the framework through slots and subclassing (ADR 0004) and
 ships contract tests that its consumers run (ADR 0005); design principles in
 ADR 0006. The settings it extends are documented in `ingots`:
 `docs/defaults/settings.md` and `docs/defaults/addon.md`.
-The design of the addon is `docs/design/sql-layer/` of the meta repository.
+The design of the databases is `docs/design/sql-databases/` of the meta
+repository; the tables and the typical queries to come, `docs/design/sql-layer/`.

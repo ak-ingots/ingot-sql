@@ -6,6 +6,7 @@ SHELL := /bin/bash
 SRC := ingot_sql tests
 
 PYTHONS ?= 3.14 3.15
+EXTRAS ?= aiosqlite
 
 AGAINST ?= origin/main
 
@@ -46,8 +47,8 @@ installed-test:
 		tmp=$$(mktemp -d); \
 		trap 'rm -rf "$$tmp"' EXIT; \
 		uv venv --quiet --python $$py "$$tmp/venv"; \
-		uv pip install --quiet --python "$$tmp/venv/bin/python" "$(WHEEL)"; \
-		cp -r tests "$$tmp/"; \
+		uv pip install --quiet --python "$$tmp/venv/bin/python" "$(WHEEL)[$(EXTRAS)]"; \
+		cp -r tests README.md "$$tmp/"; \
 		(cd "$$tmp" && INGOT_SQL_WHEEL_TEST=1 venv/bin/python -m unittest discover -s tests -t .); \
 		rm -rf "$$tmp"; \
 	done
@@ -99,4 +100,4 @@ help:  ## Show this help
 		/^##@ / {printf "\n%s\n", substr($$0, 5); next} \
 		/^[a-z][a-zA-Z0-9_-]*:.*## / {printf "  %-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 	@echo
-	@echo "Variables: PYTHONS, AGAINST, VERSION"
+	@echo "Variables: PYTHONS, EXTRAS, AGAINST, VERSION"

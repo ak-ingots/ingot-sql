@@ -7,7 +7,7 @@ import typing as t
 from ingots.defaults.logging import LoggingUnit
 
 if t.TYPE_CHECKING:
-    from ..project import SqlProject
+    from .project import SqlProject
 
 
 class SqlLoggingUnit(LoggingUnit):

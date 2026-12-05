@@ -1,13 +1,13 @@
 [project]
 name = "ingot-sql"
 version = "0.10.0"
-description = "Typed tables and typical queries for SQL databases in Ingots, raw SQL at hand."
+description = "SQL databases in Ingots, not an ORM: transactions, statements and errors for any backend, SQLite included."
 readme = "README.md"
 requires-python = ">=3.14"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [{name = "Aliaksandr Karotki", email = "abkarotki@gmail.com"}]
-keywords = ["ingots", "sql", "database", "query"]
+keywords = ["ingots", "sql", "database", "sqlite", "aiosqlite", "asyncio"]
 classifiers = [
     "Development Status :: 2 - Pre-Alpha",
     "Framework :: AsyncIO",
@@ -29,6 +29,11 @@ issues = "https://github.com/ak-ingots/ingot-sql/issues"
 changelog = "https://github.com/ak-ingots/ingot-sql/blob/main/CHANGELOG.md"
 ecosystem = "https://github.com/ak-ingots/ingots-libs"
 
+[project.optional-dependencies]
+aiosqlite = [
+    "aiosqlite>=0.22.1,<0.23",
+]
+
 [build-system]
 requires = ["uv_build>=0.13.5,<0.14"]
 build-backend = "uv_build"
@@ -44,6 +49,7 @@ environments = ["sys_platform == 'linux'", "sys_platform == 'darwin'"]
 
 [dependency-groups]
 dev = [
+    "aiosqlite>=0.22.1,<0.23",
     "black",
     "coverage",
     "flake8",
