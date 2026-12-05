@@ -5,6 +5,26 @@ ingot-sql is rewritten from scratch starting with 0.7.0; versions up to
 
 <!-- towncrier release notes start -->
 
+## [0.11.0] - 2026-12-05
+### Added
+- The databases: `SqlUnit` in `SqlProject`, `sql.databases.default` abstract;
+  `BaseSqlDatabase`, a component holding the pool of a backend, its
+  transactions committed at the end of their block and rolled back on an error
+  or a cancellation; `Sql` statements with `{}` for their values, bound,
+  fragments put in place, `compile()`, typed by their rows, `Sql[tuple[str,
+  int]]`; `execute`, `fetch_all` streaming the rows in a block, `fetch_one`;
+  the errors `SqlStatementError`, `SqlDatabaseError`, `SqlIntegrityError` and
+  `SqlTransientError`, the code of the driver kept; the connection of the
+  driver at hand. SQLite on aiosqlite in `ingot_sql.contrib.aiosqlite`, the
+  extra `aiosqlite`, `SqliteProject` and its configs `SQLITE_DEFAULT_*`. The
+  contract of a backend, `SqlDatabaseContract`.
+
+### Changed
+- On ingots 0.39: the base of the commands running an operation in
+  `ingots.defaults.cli`.
+- `ingot_sql.settings` and `ingot_sql.logging` are modules:
+  `SqlConfigs` is imported from `ingot_sql.settings`.
+
 ## [0.10.0] - 2026-11-14
 ### Changed
 - Moved on to ingots 0.34.
