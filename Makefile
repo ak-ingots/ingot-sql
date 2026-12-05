@@ -16,8 +16,9 @@ AGAINST ?= origin/main
 check: lint test coverage wheel-test cl-check  ## Every check: lint, test, coverage, wheel-test, cl-check
 
 .PHONY: lint
-lint:  ## black --check, flake8, mypy --strict
+lint:  ## black --check, isort --check, flake8, mypy --strict
 	uv run black --check --diff $(SRC)
+	uv run isort --check-only --diff $(SRC)
 	uv run flake8 $(SRC)
 	uv run mypy $(SRC)
 
@@ -55,7 +56,8 @@ installed-test:
 ##@ Code
 
 .PHONY: format
-format:  ## Format code with black
+format:  ## Format code with isort and black
+	uv run isort $(SRC)
 	uv run black $(SRC)
 
 
