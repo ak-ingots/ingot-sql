@@ -5,6 +5,16 @@ ingot-sql is rewritten from scratch starting with 0.7.0; versions up to
 
 <!-- towncrier release notes start -->
 
+## [0.12.0] - 2026-12-08
+### Added
+- `ingot_sql.sql.queries`: the builders of the statements of a dialect, `SqlQueriesUnit` with `SqlTemplateBuilder`, and `SqlName` for the names of tables and columns. The template builder passes literals, quoted names and comments as written, and refuses a statement whose driver would read a placeholder it did not put. `Statement` is typed by its dialect, `Statement[DialectType, RowType]`.
+
+### Changed
+- **Breaking:** the runners (`execute`, `fetch_one`, `fetch_all`) take a `Statement` built by the database, `db.queries.sql.build(sql)`, never a `Sql`. Braces inside a string literal, a quoted name or a comment are no longer doubled: they pass as written, so `'{{}}'` stays `'{{}}'`, and `'{}'` takes no value. `BaseSqlDatabase`, `BaseSqlRunner` and `SqlTransaction` take a second type argument, the dialect: `BaseSqlDatabase[ConnectionType, DialectType]`. A database is a unit too, its slot `queries` filled by a backend: `SqliteSqlQueriesUnit` for SQLite, with `Sqlite`, `SqliteStatement` and `SqliteSqlTemplateBuilder`. `SqlStatementError.sql` is the template refused by a builder, or the statement refused by a runner. `SqlDatabaseContract` asks a backend for `db.queries`, checks that literals, comments and quoted names reach the server, and that a runner's refusal holds the statement.
+
+### Removed
+- **Breaking:** `db.compile` and the hooks `_get_placeholder` and `_escape_literal` of `BaseSqlDatabase`: `db.queries.sql.build(sql)` builds a statement, and a dialect overrides the two hooks in its `SqlTemplateBuilder`.
+
 ## [0.11.0] - 2026-12-05
 ### Added
 - The databases: `SqlUnit` in `SqlProject`, `sql.databases.default` abstract;
