@@ -1,6 +1,6 @@
 """
 The queries of a dialect: the builders that make its statements, pure, no
-database needed.
+database needed; ``db.queries`` of a database.
 """
 
 __all__ = (

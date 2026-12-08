@@ -20,16 +20,18 @@ A library (ADR 0003), Python >= 3.14, part of the
   `ingot_sql`) and `SqlUnit` (`sql/`).
 - `sql/`: `SqlUnit`; `data.py`, `Sql`, `SqlName` and `Statement`; `errors.py`;
   `databases/`, `SqlDatabasesUnit` (the slot `default` abstract),
-  `BaseSqlDatabase` (`base.py`, the component, its pool, its final flow and
-  the hooks of a backend), `BaseSqlRunner` and `SqlTransaction` (`runners.py`).
+  `BaseSqlDatabase` (`base.py`, a component and a unit of `queries`, its
+  pool, its final flow and the hooks of a backend), `BaseSqlRunner` and
+  `SqlTransaction` (`runners.py`), which take a `Statement` of the dialect.
 - `sql/queries/`: `SqlQueriesUnit`; `BaseSqlBuilder` (`base.py`),
   `SqlTemplateBuilder` (`template.py`, by default the dialect of SQLite), the
   state machine it reads by (`scanner.py`) and the description of a syntax,
-  `SqlSyntax` and `SqlQuote` (`data.py`). No database holds them yet.
+  `SqlSyntax` and `SqlQuote` (`data.py`). A database holds them, `db.queries`.
 - `contrib/aiosqlite/`: SQLite under the extra `aiosqlite`, the same set a
   backend addon gives: `SqliteDatabase`, `DefaultSqliteDatabase`,
   `SqliteConfigs`, `SqliteSettingsUnit`, `SqliteSqlDatabasesUnit`,
-  `SqliteSqlUnit`, `SqliteProject`.
+  `SqliteSqlUnit`, `SqliteProject`; the dialect (`queries.py`), `Sqlite`,
+  `SqliteStatement`, `SqliteSqlTemplateBuilder`, `SqliteSqlQueriesUnit`.
 - `testing/contracts/`: `SqlDatabaseContract`, run by `tests/test_aiosqlite.py`
   on a file; `tests/test_readme.py` runs the README for consumers.
 - `python -m ingot_sql` runs the addon on its own (prefix `INGOT`).
@@ -131,4 +133,5 @@ ships contract tests that its consumers run (ADR 0005); design principles in
 ADR 0006. The settings it extends are documented in `ingots`:
 `docs/defaults/settings.md` and `docs/defaults/addon.md`.
 The design of the databases is `docs/design/sql-databases/` of the meta
-repository; the tables and the typical queries to come, `docs/design/sql-layer/`.
+repository; of the statements of a dialect and their builders, the tables and
+the typical queries to come among them, `docs/design/sql-layer/`.

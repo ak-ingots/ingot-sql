@@ -1,0 +1,1 @@
+**Breaking:** `db.compile` and the hooks `_get_placeholder` and `_escape_literal` of `BaseSqlDatabase`: `db.queries.sql.build(sql)` builds a statement, and a dialect overrides the two hooks in its `SqlTemplateBuilder`.

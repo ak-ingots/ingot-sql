@@ -9,23 +9,27 @@ import contextlib
 import typing as t
 from collections.abc import AsyncGenerator, AsyncIterator
 
-from ..data import Sql, Statement
+from ..data import Statement
 from ..errors import SqlStatementError
 
 if t.TYPE_CHECKING:
     from .base import BaseSqlDatabase
 
 
-class BaseSqlRunner[ConnectionType]:
+class BaseSqlRunner[ConnectionType, DialectType]:
     """
     Runs the statements of a block on the connection the block holds alone,
-    by the hooks of its database, their errors translated. While the rows of
+    by the hooks of its database, their errors translated. It takes a
+    :class:`~ingot_sql.sql.Statement` of the dialect of the database, built by
+    its :attr:`~ingot_sql.sql.databases.BaseSqlDatabase.queries`. While the rows of
     :meth:`fetch_all` are read, no other statement runs: a connection of MySQL
     reads one result at a time.
     """
 
     def __init__(
-        self, database: "BaseSqlDatabase[ConnectionType]", connection: ConnectionType
+        self,
+        database: "BaseSqlDatabase[ConnectionType, DialectType]",
+        connection: ConnectionType,
     ) -> None:
         self._database = database
         self._connection = connection
@@ -36,61 +40,66 @@ class BaseSqlRunner[ConnectionType]:
         """The connection of the driver, as it is, typed by the backend."""
         return self._connection
 
-    async def execute(self, sql: Sql[t.Any]) -> int:
+    async def execute(self, statement: Statement[DialectType, t.Any]) -> int:
         """
         Runs a statement: the rows it changed, as the driver counts them; -1
         for a statement that tells none.
         """
-        statement = self._compile(sql)
+        self._check_not_reading(statement)
         with self._database._translating():
             return await self._database._execute(self._connection, statement)
 
     @contextlib.asynccontextmanager
     async def fetch_all[RowType](
-        self, sql: Sql[RowType]
+        self, statement: Statement[DialectType, RowType]
     ) -> AsyncIterator[AsyncIterator[RowType]]:
         """
         The rows of a query, read as they come, a batch of the driver held at
         a time; the cursor closed when the block ends, read to the end or
         left by ``break``. A list or an aggregate is the caller's::
 
-            query = Sql[tuple[str, int]]("SELECT name, age FROM users")
+            query = db.queries.sql.build(
+                Sql[tuple[str, int]]("SELECT name, age FROM users")
+            )
             async with tx.fetch_all(query) as rows:
                 async for name, age in rows:
                     ...
         """
-        statement = self._compile(sql)
+        self._check_not_reading(statement)
         rows = self._database._fetch_all(self._connection, statement)
         self._is_reading = True
         try:
-            yield self._read(rows, sql)
+            yield self._read(rows, statement)
         finally:
             self._is_reading = False
             with self._database._translating():
                 await rows.aclose()
 
-    async def fetch_one[RowType](self, sql: Sql[RowType]) -> RowType | None:
+    async def fetch_one[RowType](
+        self, statement: Statement[DialectType, RowType]
+    ) -> RowType | None:
         """The first row of a query, or none."""
-        statement = self._compile(sql)
+        self._check_not_reading(statement)
         with self._database._translating():
             row = await self._database._fetch_one(self._connection, statement)
         # the type of the row is the promise of the author of the query
         return t.cast(RowType | None, row)
 
-    def _compile(self, sql: Sql[t.Any]) -> Statement[t.Any, t.Any]:
+    def _check_not_reading(self, statement: Statement[DialectType, t.Any]) -> None:
         if self._is_reading:
             raise SqlStatementError.for_statement(
-                "a statement while rows are read", sql
+                "a statement while rows are read", statement
             )
-        return self._database.compile(sql)
 
     async def _read[RowType](
-        self, rows: AsyncGenerator[tuple[t.Any, ...]], sql: Sql[RowType]
+        self,
+        rows: AsyncGenerator[tuple[t.Any, ...]],
+        statement: Statement[DialectType, RowType],
     ) -> AsyncIterator[RowType]:
         while True:
             if not self._is_reading:
                 raise SqlStatementError.for_statement(
-                    "rows read after their block", sql
+                    "rows read after their block", statement
                 )
             with self._database._translating():
                 row = await anext(rows, None)
@@ -99,7 +108,9 @@ class BaseSqlRunner[ConnectionType]:
             yield t.cast(RowType, row)
 
 
-class SqlTransaction[ConnectionType](BaseSqlRunner[ConnectionType]):
+class SqlTransaction[ConnectionType, DialectType](
+    BaseSqlRunner[ConnectionType, DialectType]
+):
     """
     The statements of a transaction of :meth:`BaseSqlDatabase.transaction`:
     committed when its block ends, rolled back when an exception, a

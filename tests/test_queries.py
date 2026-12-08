@@ -272,7 +272,15 @@ class RefusalTestCase(ProjectTestCase):
     app = ProjectFixture(DialectsProject)
 
     async def test_the_error_tells_the_template_refused(self) -> None:
-        for sql in (Sql("SELECT {}"), Sql("SELECT 'a"), Sql("SELECT {name}", 1)):
+        for sql in (
+            Sql("SELECT {}"),
+            Sql("SELECT {}", 1, 2),
+            Sql("SELECT 'a"),
+            Sql("SELECT {0}", 1),
+            Sql("SELECT {name}", 1),
+            Sql("SELECT {!r}", 1),
+            Sql("SELECT {:d}", 1),
+        ):
             with self.subTest(sql.text):
                 with self.assertRaises(SqlStatementError) as caught:
                     self.app.standard.sql.build(sql)
@@ -302,8 +310,10 @@ class RefusalTestCase(ProjectTestCase):
                 self.assertNotIn(SECRET, repr(caught.exception))
 
     async def test_the_error_of_the_driver_hook_carries_no_value(self) -> None:
+        sql = Sql("SELECT {}, '%s'", SECRET)
         with self.assertRaises(SqlStatementError) as caught:
-            self.app.connector.sql.build(Sql("SELECT {}, '%s'", SECRET))
+            self.app.connector.sql.build(sql)
+        self.assertIs(caught.exception.sql, sql)
         self.assertNotIn(SECRET, str(caught.exception))
         self.assertNotIn(SECRET, repr(caught.exception))
 

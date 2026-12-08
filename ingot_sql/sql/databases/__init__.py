@@ -2,6 +2,8 @@
 
 __all__ = ("BaseSqlDatabase", "BaseSqlRunner", "SqlDatabasesUnit", "SqlTransaction")
 
+import typing as t
+
 from ingots.puer import Slot, Unit
 
 from .base import BaseSqlDatabase
@@ -16,4 +18,7 @@ class SqlDatabasesUnit(Unit):
     databases adds them in a subclass of that, each with configs of its own.
     """
 
-    default = Slot(BaseSqlDatabase)  # type: ignore[type-abstract]
+    # of any dialect: code of any backend is not checked for it
+    default: "Slot[BaseSqlDatabase[t.Any, t.Any]]" = Slot(
+        BaseSqlDatabase  # type: ignore[type-abstract]
+    )

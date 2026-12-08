@@ -8,16 +8,16 @@
 <!-- Links must be absolute: this README also renders on PyPI. -->
 
 SQL databases in Ingots applications, not an ORM: a backend picked once as
-`sql.databases.default`, and the transactions, the statements with their
-values bound, the rows read as they come and the errors written once for any
-backend, the driver at hand. SQLite in the core, on aiosqlite; MySQL and
-PostgreSQL in addons of their own. An addon of
-[Ingots](https://github.com/ak-ingots/ingots).
+`sql.databases.default`, and the transactions, the statements built by the
+dialect of the database with their values bound, the rows read as they come
+and the errors written once for any backend, the driver at hand. SQLite in
+the core, on aiosqlite; MySQL and PostgreSQL in addons of their own. An
+addon of [Ingots](https://github.com/ak-ingots/ingots).
 
-**Status:** pre-alpha. The databases, their transactions and errors, SQLite
-and the contract of a backend. Next, the backend of MySQL, `ingot-mysql`;
-then tables that are their records too and typical queries compiled to SQL
-you can read.
+**Status:** pre-alpha. The databases, their transactions and errors, the
+statements of a template, SQLite and the contract of a backend. Next, the
+builders of the typical statements, an insert, an upsert, a table created,
+and the tables they need.
 
 ## For Consumers
 
@@ -94,38 +94,128 @@ uv run python -m app logging info     # the loggers, ingot_sql among them
 
 ### Run statements
 
+A statement is built by the database first, then run by a transaction:
+
 ```python
 from ingot_sql.sql import Sql, SqlIntegrityError
 
 db = await self.project.sql.databases.default
+statement = db.queries.sql.build(
+    Sql("INSERT INTO users VALUES ({}, {})", name, age)
+)
 try:
     async with db.transaction() as tx:
-        await tx.execute(Sql("INSERT INTO users VALUES ({}, {})", name, age))
+        await tx.execute(statement)
 except SqlIntegrityError:
     ...  # the name is taken
 ```
 
 A transaction holds a connection of the pool alone; it commits when its
 block ends and rolls back when an exception, a cancellation too, leaves it.
-`{}` marks a value, bound by the driver in its own style, never put into the
-text: the text is code, a value of a request goes among the values. A value
-that is a `Sql` is a fragment put in its place,
-`Sql("SELECT name FROM users WHERE {}", Sql("age >= {}", 18))`.
-`db.compile(sql)` shows what the driver gets, with no database.
+`execute`, `fetch_one` and `fetch_all` take a `Statement`, never a template
+nor a `str`.
+
+### Build statements
+
+`Sql` is a template, of no dialect; `db.queries.sql.build(sql)` gives the
+`Statement` of the database, its `text` in the placeholders of the driver and
+its `values`. It needs no connection: a test compares it, a log shows its
+text, and its `repr` shows no values.
+
+```python
+from ingot_sql.sql import Sql, SqlName
+
+adult = Sql("age >= {}", 18)
+statement = db.queries.sql.build(
+    Sql(
+        "SELECT {} FROM {} WHERE {} AND note <> '{}'",
+        SqlName("name"),
+        SqlName("users"),
+        adult,
+    )
+)
+statement.text    # SELECT "name" FROM "users" WHERE age >= ? AND note <> '{}'
+statement.values  # (18,)
+```
+
+- `{}` marks a value, bound by the driver, never put into the text. The text
+  of a template is code: a value of a request goes among the values.
+- A value that is a `Sql` is a fragment put in its place; one that is a
+  `SqlName` is a name of a table or a column, quoted by the dialect.
+- A string literal, a quoted name and a comment pass as written, their braces
+  too. Outside them `{{` and `}}` are the braces themselves.
+- A template unfit is refused by `build`, `SqlStatementError`: the values not
+  matching the placeholders, a brace alone, a quote or a comment not closed,
+  a placeholder of the driver written by hand (`?`, `:name`), a fragment
+  changing what the text around it means.
+
+A statement carries its dialect, for mypy: one built by a database of another
+dialect is refused. `SqliteStatement[RowType]` of
+`ingot_sql.contrib.aiosqlite` is `Statement[Sqlite, RowType]`. Code written
+once for any backend is generic over it:
+
+```python
+import typing as t
+
+from ingot_sql.sql.databases import BaseSqlDatabase
+
+
+async def add_user[DialectType](
+    db: BaseSqlDatabase[t.Any, DialectType], name: str
+) -> None:
+    statement = db.queries.sql.build(Sql("INSERT INTO users (name) VALUES ({})", name))
+    async with db.transaction() as tx:
+        await tx.execute(statement)
+```
+
+On `project.sql.databases.default` of `SqlProject`, of no backend yet, the
+dialect is `Any` and nothing is checked.
+
+The builders of a database are its own, `db.queries`. An application replaces
+one, or adds its own, in a subclass of the queries unit of the backend, and
+gives that unit to its databases:
+
+```python
+import typing as t
+
+from ingot_sql.contrib.aiosqlite import (
+    DefaultSqliteDatabase,
+    SqliteSqlQueriesUnit,
+    SqliteSqlTemplateBuilder,
+)
+from ingots.puer import Slot
+
+
+class AppSqlTemplateBuilder(SqliteSqlTemplateBuilder):
+    @t.override
+    def _quote_name(self, name: str) -> str:
+        return "`" + name.replace("`", "``") + "`"
+
+
+class AppSqlQueriesUnit(SqliteSqlQueriesUnit):
+    sql = Slot(AppSqlTemplateBuilder)
+
+
+class AppDatabase(DefaultSqliteDatabase):
+    queries = Slot(AppSqlQueriesUnit)
+```
 
 ### Read the rows
 
 ```python
-query = Sql[tuple[str, int]]("SELECT name, age FROM users ORDER BY name")
+query = db.queries.sql.build(
+    Sql[tuple[str, int]]("SELECT name, age FROM users ORDER BY name")
+)
 async with db.transaction() as tx, tx.fetch_all(query) as rows:
     async for name, age in rows:          # str, int
         writer.writerow((name, age))
 ```
 
 `Sql[tuple[str, int]]` tells the type of a row, `tuple[Any, ...]` if not
-told; `fetch_one` and `fetch_all` give rows of it, and mypy checks their
-use. It is the promise of the author of the query, not a check: the driver
-gives the types it gives, a `Decimal` for a `SUM` of MySQL.
+told; the statement built keeps it, `fetch_one` and `fetch_all` give rows of
+it, and mypy checks their use. It is the promise of the author of the query,
+not a check: the driver gives the types it gives, a `Decimal` for a `SUM` of
+MySQL.
 
 The rows come as they are read, a batch of the driver held at a time; the
 cursor closes when the block of `fetch_all` ends, read to the end or not. No
@@ -144,9 +234,10 @@ code, kept as `error.code`, the error of the driver their cause:
   taken in time, a deadlock, the connection lost; the retry is the caller's;
 - `SqlDatabaseError`: the rest of the driver, a syntax, a table missing.
 
-`SqlStatementError` is a statement unfit, found before the driver. An error
-of the block of a transaction leaves it as it is. No error tells the values
-of its statement.
+`SqlStatementError` is a statement unfit, found before the driver, by a
+builder or a runner; `error.sql` is what was refused, the template or the
+statement. An error of the block of a transaction leaves it as it is. No
+error tells the values of its statement.
 
 ### The driver
 
