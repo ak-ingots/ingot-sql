@@ -182,8 +182,7 @@ class DialectTestCase(ProjectTestCase):
         )
         self.assertEqual(
             statement.text,
-            "SELECT 'a%%', '%%s', \"%%\", `%%`, [%%], 5 %% 2 {%%}, %s -- %%s\n"
-            "/* %%%% */ %s",
+            "SELECT 'a%%', '%%s', \"%%\", `%%`, [%%], 5 %% 2 {%%}, %s  \n  %s",
         )
         self.assertEqual(statement.values, ("%", "%s"))
 
@@ -202,8 +201,6 @@ class DialectTestCase(ProjectTestCase):
             Sql("SELECT '%s', {}", 1),
             Sql('SELECT "%s"'),
             Sql("SELECT `%s`"),
-            Sql("SELECT 1 -- %s"),
-            Sql("SELECT /* %s */ 1"),
             Sql("SELECT {}", Sql("'%s'")),
             Sql("SELECT {}", SqlName("%s")),
         ):
@@ -218,7 +215,7 @@ class DialectTestCase(ProjectTestCase):
 
     async def test_what_the_driver_carries_is_left_as_it_is(self) -> None:
         statement = self.app.connector.sql.build(Sql("SELECT 'a%' -- 100%\n, {}", "%s"))
-        self.assertEqual(statement.text, "SELECT 'a%' -- 100%\n, %s")
+        self.assertEqual(statement.text, "SELECT 'a%'  \n, %s")
         self.assertEqual(statement.values, ("%s",))
 
     async def test_each_owner_of_queries_has_builders_of_its_own(self) -> None:

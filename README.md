@@ -142,10 +142,18 @@ statement.values  # (18,)
   of a template is code: a value of a request goes among the values.
 - A value that is a `Sql` is a fragment put in its place; one that is a
   `SqlName` is a name of a table or a column, quoted by the dialect.
-- A string literal, a quoted name and a comment pass as written, their braces
-  too. Outside them `{{` and `}}` are the braces themselves.
+- A string literal and a quoted name pass as written, their braces too.
+  Outside them and the comments `{{` and `}}` are the braces themselves.
+- A comment does not reach the driver: a space takes its place, and braces in
+  it are no placeholders. An optimizer hint, `/*+`, is refused, as dropping
+  it would change what the query does. `SQL_KEEP_COMMENTS` keeps comments as
+  written, for the tags of a log or the hints. The code of MySQL in a comment,
+  `/*!` or `/*M!`, never reaches the driver: write it without the comment. To
+  keep comments for one database, override
+  `_is_keeping_comments()` in its template builder.
 - A template unfit is refused by `build`, `SqlStatementError`: the values not
   matching the placeholders, a brace alone, a quote or a comment not closed,
+  a hint as above,
   a placeholder of the driver written by hand (`?`, `:name`), a fragment
   changing what the text around it means.
 
@@ -171,7 +179,8 @@ async def add_user[DialectType](
 On `project.sql.databases.default` of `SqlProject`, of no backend yet, the
 dialect is `Any` and nothing is checked.
 
-The builders of a database are its own, `db.queries`. An application replaces
+The builders of a database are its own, `db.queries`; they read the configs
+of the project, which has `SqlConfigs` among them. An application replaces
 one, or adds its own, in a subclass of the queries unit of the backend, and
 gives that unit to its databases:
 
@@ -276,6 +285,7 @@ Set as environment variables with the prefix of the project
 | Name | Default | Meaning |
 |---|---|---|
 | `SQL_LOGGING_LEVEL` | `INFO` | the level of the logger of the addon, `ingot_sql` |
+| `SQL_KEEP_COMMENTS` | `False` | whether the comments of a template reach the driver |
 | `SQLITE_DEFAULT_PATH` | `:memory:` | the file of the database |
 | `SQLITE_DEFAULT_TIMEOUT` | `5.0` | the seconds to wait for a lock held by another connection |
 | `SQLITE_DEFAULT_POOL_SIZE` | `1` | the connections of the pool; one for a database in memory |

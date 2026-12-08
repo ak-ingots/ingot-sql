@@ -74,6 +74,18 @@ class SqliteDatabaseTestCase(SqlDatabaseContract, ProjectTestCase):
             other.close()
 
 
+class KeptCommentsSqliteDatabaseTestCase(SqliteDatabaseTestCase):
+    server = ProjectFixture(
+        SqliteProject,
+        configs={
+            "SQL_KEEP_COMMENTS": "on",
+            "SQLITE_DEFAULT_PATH": PATH,
+            "SQLITE_DEFAULT_TIMEOUT": "0.05",
+            "SQLITE_DEFAULT_POOL_SIZE": "2",
+        },
+    )
+
+
 class MemoryTestCase(ProjectTestCase):
     memory = ProjectFixture(SqliteProject)
 
@@ -431,7 +443,7 @@ class QueriesTestCase(ProjectTestCase):
             async with tx.fetch_all(query) as rows:
                 self.assertEqual([row async for row in rows], [(1,), (1,)])
 
-    async def test_braces_in_literals_and_comments_reach_sqlite_as_written(
+    async def test_braces_in_literals_and_comments_take_no_value_on_sqlite(
         self,
     ) -> None:
         db = await self.memory.sql.databases.default

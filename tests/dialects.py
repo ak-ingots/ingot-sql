@@ -8,6 +8,7 @@ import typing as t
 from ingots.defaults import Project
 from ingots.puer import Slot
 
+from ingot_sql.settings import SqlSettingsUnit
 from ingot_sql.sql.queries import SqlQueriesUnit, SqlTemplateBuilder
 
 
@@ -80,6 +81,7 @@ class ConnectorSqlQueriesUnit(SqlQueriesUnit[Connector]):
 
 
 class DialectsProject(Project):
+    settings = Slot(SqlSettingsUnit)
     standard = Slot(StandardSqlQueriesUnit)
     replica = Slot(StandardSqlQueriesUnit)
     numbered = Slot(NumberedSqlQueriesUnit)

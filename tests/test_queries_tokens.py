@@ -1,8 +1,9 @@
 """
-What a template of the standard dialect holds: literals, quoted names and
-comments passing as written, braces and placeholders outside them, and
-everything refused. The promise is of the statement coming out: no value in
-its text, every placeholder read by the driver as one, and no other.
+What a template of the standard dialect holds: literals and quoted names
+passing as written, comments giving way to a space, braces and placeholders
+outside them, and everything refused. The promise is of the statement coming
+out: no value in its text, every placeholder read by the driver as one, and no
+other.
 """
 
 import sqlite3
@@ -15,11 +16,15 @@ from ingot_sql.sql import Sql, SqlName, SqlStatementError
 from .dialects import DialectsProject
 
 # the opening and the closing of what passes as written
-CONSTRUCTS = (
+QUOTES = (
     ("'", "'"),
     ('"', '"'),
     ("`", "`"),
     ("[", "]"),
+)
+
+# those, and the comments: braces and placeholders are none in any of them
+CONSTRUCTS = QUOTES + (
     ("/*", "*/"),
     ("-- ", "\n"),
 )
@@ -48,11 +53,11 @@ ACCEPTED = (
     ('"it\'s" {}', '"it\'s" ?'),
     ("`it's` {}", "`it's` ?"),
     ("[it's] {}", "[it's] ?"),
-    ("-- it's\n{}", "-- it's\n?"),
-    ('/* " */ {}', '/* " */ ?'),
-    ("/* ' ` [ */ {}", "/* ' ` [ */ ?"),
-    ('-- " ` [ /*\n{}', '-- " ` [ /*\n?'),
-    ("/* -- */ {}", "/* -- */ ?"),
+    ("-- it's\n{}", " \n?"),
+    ('/* " */ {}', "  ?"),
+    ("/* ' ` [ */ {}", "  ?"),
+    ('-- " ` [ /*\n{}', " \n?"),
+    ("/* -- */ {}", "  ?"),
     ("'--' {}", "'--' ?"),
     ("'/*' {}", "'/*' ?"),
     ("'*/' {}", "'*/' ?"),
@@ -68,9 +73,9 @@ ACCEPTED = (
     ('{}"a"', '?"a"'),
     ("`a`{}", "`a`?"),
     ("[a]{}", "[a]?"),
-    ("{}--x", "?--x"),
-    ("{}/* x */", "?/* x */"),
-    ("/**/{}", "/**/?"),
+    ("{}--x", "? "),
+    ("{}/* x */", "? "),
+    ("/**/{}", " ?"),
     ("-{}", "-?"),
     # a quote escaped by doubling, a backslash a character
     ("'' {}", "'' ?"),
@@ -85,14 +90,13 @@ ACCEPTED = (
     # what other dialects read otherwise
     ("E'a\\' {}", "E'a\\' ?"),
     ("# {}", "# ?"),
-    ("/* /* */ {}", "/* /* */ ?"),
-    ("/*! x */ {}", "/*! x */ ?"),
+    ("/* /* */ {}", "  ?"),
     # a comment: of a line to its end, of a block across lines
-    ("-- {}", None),
-    ("5--{}", None),
-    ("/* {}\n{} */", None),
-    ("-- a\n{} -- {}", "-- a\n? -- {}"),
-    ("/**/", None),
+    ("-- {}", " "),
+    ("5--{}", "5 "),
+    ("/* {}\n{} */", " "),
+    ("-- a\n{} -- {}", " \n?  "),
+    ("/**/", " "),
     # a literal across lines
     ("'a\n{}' {}", "'a\n{}' ?"),
     # braces of the text outside everything
@@ -113,15 +117,14 @@ ACCEPTED = (
 def accepted() -> Iterator[tuple[str, str, int]]:
     """The accepted templates: text, expected text, placeholders."""
     for text, expected in ACCEPTED:
-        expected = text if expected is None else expected
         yield text, expected, expected.count("?")
 
 
 class TemplateTestCase(ProjectTestCase):
     app = ProjectFixture(DialectsProject)
 
-    async def test_braces_inside_a_literal_a_name_or_a_comment_pass(self) -> None:
-        for opening, closing in CONSTRUCTS:
+    async def test_braces_inside_a_literal_or_a_name_pass(self) -> None:
+        for opening, closing in QUOTES:
             for braces in BRACES:
                 text = f"SELECT {opening}{braces}{closing}"
                 with self.subTest(text):
@@ -135,8 +138,8 @@ class TemplateTestCase(ProjectTestCase):
                 with self.subTest(text), self.assertRaises(SqlStatementError):
                     self.app.standard.sql.build(Sql(text, " OR 1=1 -- "))
 
-    async def test_a_placeholder_after_each_of_them_is_bound(self) -> None:
-        for opening, closing in CONSTRUCTS:
+    async def test_a_placeholder_after_each_quote_is_bound(self) -> None:
+        for opening, closing in QUOTES:
             text = f"SELECT {opening}{{}}{closing} , "
             with self.subTest(text):
                 statement = self.app.standard.sql.build(Sql(text + "{}", 7))
@@ -316,8 +319,8 @@ class DriverPlaceholderTestCase(ProjectTestCase):
             ):
                 self.app.standard.sql.build(sql)
 
-    async def test_the_same_in_a_literal_a_name_or_a_comment_passes(self) -> None:
-        for opening, closing in CONSTRUCTS:
+    async def test_the_same_in_a_literal_or_a_name_passes(self) -> None:
+        for opening, closing in QUOTES:
             for marker in MARKERS:
                 text = f"SELECT {opening}{marker}{closing} , "
                 for sql in (
@@ -392,7 +395,8 @@ class FragmentTestCase(ProjectTestCase):
     """
     A fragment never changes what the text around it means: it is refused,
     or rendered with nothing swallowed and no placeholder inside a literal
-    or a comment. Either will do.
+    or a comment. Either will do, but for one ending in a comment, which is
+    dropped and so renders.
     """
 
     app = ProjectFixture(DialectsProject)
@@ -409,10 +413,7 @@ class FragmentTestCase(ProjectTestCase):
             (Sql("SELECT 1 {} WHERE 1 = {}", Sql("-- c"), 2), None),
         ):
             with self.subTest(sql.text, values=sql.values):
-                try:
-                    statement = self.app.standard.sql.build(sql)
-                except SqlStatementError:
-                    continue
+                statement = self.app.standard.sql.build(sql)
                 row = connection.execute(statement.text, statement.values).fetchone()
                 self.assertEqual(row, expected)
 

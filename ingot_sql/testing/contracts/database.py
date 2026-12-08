@@ -34,9 +34,12 @@ class SqlDatabaseContract(BaseSqlContract):
     """
     The default database of a project: a transaction commits, rolls back on
     an error and a cancellation, holds its connection alone; its builders
-    make statements the server reads as written, their values bound and
-    their names quoted; the rows stream; the errors of the driver are those
-    of the core, by kind.
+    make statements the server reads as written, the comments left out by
+    default, their values bound and their names quoted; the rows stream; the
+    errors of the driver are those of the core, by kind.
+
+    The comments as ``SQL_KEEP_COMMENTS`` of the project says: run it once
+    for each value the application uses.
     """
 
     @abc.abstractmethod
@@ -143,7 +146,7 @@ class SqlDatabaseContract(BaseSqlContract):
             async with tx.fetch_all(query) as rows:
                 self.assertEqual([row async for row in rows], [("al",)])
 
-    async def test_literals_and_comments_reach_the_server_as_written(self) -> None:
+    async def test_the_literals_reach_the_server_as_written(self) -> None:
         query = self.db.queries.sql.build(
             Sql(
                 "SELECT '{}', '{{1,2}}', 'it''s', 'say \"{x}\"', '?', {}"
@@ -154,6 +157,20 @@ class SqlDatabaseContract(BaseSqlContract):
         async with self.db.transaction() as tx:
             row = await tx.fetch_one(query)
         self.assertEqual(row, ("{}", "{{1,2}}", "it's", 'say "{x}"', "?", 1))
+
+    async def test_the_comments_are_dropped_or_kept_by_the_config(self) -> None:
+        is_keeping = self.project.settings.configs.SQL_KEEP_COMMENTS
+        query = self.db.queries.sql.build(Sql("SELECT/* it's ? {} */{} -- c", 1))
+        self.assertEqual("/*" in query.text, is_keeping)
+        self.assertEqual("--" in query.text, is_keeping)
+        async with self.db.transaction() as tx:
+            self.assertEqual(await tx.fetch_one(query), (1,))
+        hint = Sql("SELECT /*+ x */ {}", 1)
+        if is_keeping:
+            self.assertIn("/*+ x */", self.db.queries.sql.build(hint).text)
+        else:
+            with self.assertRaises(SqlStatementError):
+                self.db.queries.sql.build(hint)
 
     async def test_the_names_are_quoted_by_the_dialect(self) -> None:
         table, name = SqlName("ingot_sql_contract"), SqlName("name")

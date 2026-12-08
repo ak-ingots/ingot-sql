@@ -16,8 +16,9 @@ class Sql[RowType = tuple[t.Any, ...]]:
     ``{}`` marks a value, bound by the driver, never put into the text; a
     value that is a ``Sql`` is a fragment, put in its place, its values
     numbered with the rest; one that is a :class:`SqlName` is quoted. ``{{``
-    and ``}}`` are the braces themselves; in a literal, a quoted name or a
-    comment every brace passes as written::
+    and ``}}`` are the braces themselves; in a literal or a quoted name every
+    brace passes as written. A comment is not sent unless
+    ``SQL_KEEP_COMMENTS`` says so, and a brace in it is no placeholder::
 
         adult = Sql("age >= {}", 18)
         Sql("SELECT name FROM users WHERE {} AND name LIKE {}", adult, "b%")

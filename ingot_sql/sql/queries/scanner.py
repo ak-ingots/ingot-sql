@@ -13,7 +13,8 @@ from .data import SqlQuote, SqlSyntax
 class SqlToken(enum.Enum):
     """What :func:`scan` tells apart from the plain text."""
 
-    OPAQUE = enum.auto()  # a literal, a quoted name or a comment, whole
+    OPAQUE = enum.auto()  # a literal or a quoted name, whole
+    COMMENT = enum.auto()  # whole, the end of a line comment left out
     BRACE = enum.auto()  # ``{}``, ``{{``, ``}}``, or a lone brace
     PLACEHOLDER = enum.auto()  # what the driver would take for one
 
@@ -32,20 +33,21 @@ def scan(text: str, syntax: SqlSyntax) -> Iterator[tuple[SqlToken, int, int]]:
         assert kind is not None
         position = match.end()
         if kind == "brace":
-            yield SqlToken.BRACE, match.start(), position
-            continue
-        if kind == "placeholder":
-            yield SqlToken.PLACEHOLDER, match.start(), position
-            continue
-        if kind == "block":
+            token = SqlToken.BRACE
+        elif kind == "placeholder":
+            token = SqlToken.PLACEHOLDER
+        elif kind == "block":
+            token = SqlToken.COMMENT
             position = _find_comment_end(text, position, syntax)
         elif kind == "line":
+            token = SqlToken.COMMENT
             end = re.compile(syntax.line_end).search(text, position)
             position = len(text) if end is None else end.start()
         else:
+            token = SqlToken.OPAQUE
             quote = syntax.quotes[int(kind.removeprefix("quote"))]
             position = _find_quote_end(text, position, quote, match)
-        yield SqlToken.OPAQUE, match.start(), position
+        yield token, match.start(), position
 
 
 @functools.cache
