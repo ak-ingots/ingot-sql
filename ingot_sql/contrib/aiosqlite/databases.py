@@ -26,6 +26,8 @@ from ingot_sql.sql import (
 )
 from ingot_sql.sql.databases import BaseSqlDatabase, SqlDatabasesUnit
 
+from .queries import Sqlite, SqliteSqlQueriesUnit
+
 if t.TYPE_CHECKING:
     from .project import SqliteProject
 
@@ -33,7 +35,7 @@ if t.TYPE_CHECKING:
 MEMORY: t.Final = ":memory:"
 
 
-class SqliteDatabase(BaseSqlDatabase[aiosqlite.Connection]):
+class SqliteDatabase(BaseSqlDatabase[aiosqlite.Connection, Sqlite]):
     """
     A database of SQLite: its pool of connections of aiosqlite, each with
     its thread; one for a database in memory. A transaction begins by ``BEGIN``, its
@@ -48,6 +50,8 @@ class SqliteDatabase(BaseSqlDatabase[aiosqlite.Connection]):
     """
 
     ROWS_A_BATCH: t.ClassVar[int] = 100
+
+    queries = Slot(SqliteSqlQueriesUnit)
 
     @t.override
     def __repr__(self) -> str:
@@ -92,10 +96,6 @@ class SqliteDatabase(BaseSqlDatabase[aiosqlite.Connection]):
         await connection.close()
 
     @t.override
-    def _get_placeholder(self, number: int) -> str:
-        return "?"
-
-    @t.override
     async def _begin(self, connection: aiosqlite.Connection) -> None:
         await connection.execute("BEGIN")
 
@@ -110,7 +110,7 @@ class SqliteDatabase(BaseSqlDatabase[aiosqlite.Connection]):
 
     @t.override
     async def _execute(
-        self, connection: aiosqlite.Connection, statement: Statement[t.Any, t.Any]
+        self, connection: aiosqlite.Connection, statement: Statement[Sqlite, t.Any]
     ) -> int:
         try:
             async with connection.execute(statement.text, statement.values) as cursor:
@@ -122,7 +122,7 @@ class SqliteDatabase(BaseSqlDatabase[aiosqlite.Connection]):
 
     @t.override
     async def _fetch_all(
-        self, connection: aiosqlite.Connection, statement: Statement[t.Any, t.Any]
+        self, connection: aiosqlite.Connection, statement: Statement[Sqlite, t.Any]
     ) -> AsyncGenerator[tuple[t.Any, ...]]:
         try:
             async with connection.execute(statement.text, statement.values) as cursor:
@@ -135,7 +135,7 @@ class SqliteDatabase(BaseSqlDatabase[aiosqlite.Connection]):
 
     @t.override
     async def _fetch_one(
-        self, connection: aiosqlite.Connection, statement: Statement[t.Any, t.Any]
+        self, connection: aiosqlite.Connection, statement: Statement[Sqlite, t.Any]
     ) -> tuple[t.Any, ...] | None:
         try:
             async with connection.execute(statement.text, statement.values) as cursor:

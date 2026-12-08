@@ -1,6 +1,7 @@
 """
-The statements: :class:`Sql` as the code writes it, :class:`SqlName` a name
-put into it, :class:`Statement` as sent.
+The statements: :class:`Sql`, a template as the code writes it,
+:class:`SqlName` a name put into it, :class:`Statement` as sent, which a
+builder of ``ingot_sql.sql.queries`` makes of them.
 """
 
 __all__ = ("Sql", "SqlName", "Statement")
@@ -11,10 +12,12 @@ import typing as t
 
 class Sql[RowType = tuple[t.Any, ...]]:
     """
-    A statement or a fragment of one. ``{}`` marks a value, bound by the
-    driver, never put into the text; a value that is a ``Sql`` is a
-    fragment, put in its place, its values numbered with the rest. ``{{``
-    and ``}}`` are the braces themselves::
+    The template of a statement or of a fragment of one, of no dialect.
+    ``{}`` marks a value, bound by the driver, never put into the text; a
+    value that is a ``Sql`` is a fragment, put in its place, its values
+    numbered with the rest; one that is a :class:`SqlName` is quoted. ``{{``
+    and ``}}`` are the braces themselves; in a literal, a quoted name or a
+    comment every brace passes as written::
 
         adult = Sql("age >= {}", 18)
         Sql("SELECT name FROM users WHERE {} AND name LIKE {}", adult, "b%")
@@ -24,7 +27,8 @@ class Sql[RowType = tuple[t.Any, ...]]:
     for it; pyright refuses one.
 
     ``RowType`` is the type of a row of a query, ``tuple[t.Any, ...]`` if
-    not told: ``fetch_one`` and ``fetch_all`` give rows of it::
+    not told: ``fetch_one`` and ``fetch_all`` give rows of it, run on the
+    statement built::
 
         Sql[tuple[str, int]]("SELECT name, age FROM users ORDER BY name")
 
@@ -66,9 +70,11 @@ class SqlName:
 @dataclasses.dataclass(frozen=True)
 class Statement[DialectType, RowType = tuple[t.Any, ...]]:
     """
-    What goes to the driver: the text in its style of placeholders, ``?``,
-    ``%s`` or ``$1``, and the values in their order. ``DialectType``, the
-    dialect of the text, and ``RowType`` are markers for mypy alone.
+    What the runners take and the driver gets: the text in its style of
+    placeholders, ``?``, ``%s`` or ``$1``, and the values in their order.
+    ``DialectType``, the dialect of the text, and ``RowType`` are markers for
+    mypy alone. A builder makes it; one made by hand is not checked, its text
+    on its author. Its ``repr`` shows no values.
     """
 
     text: str

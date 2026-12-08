@@ -13,7 +13,7 @@ __all__ = (
 
 import typing as t
 
-from .data import Sql
+from .data import Sql, Statement
 
 
 class SqlError(Exception):
@@ -26,19 +26,26 @@ class SqlError(Exception):
 
 class SqlStatementError(SqlError):
     """
-    A statement unfit, found before the driver: its placeholders not
-    matching its values, a quote not closed, a placeholder of its author, a
-    statement while rows are read. A bug of its code.
+    A statement unfit, found before the driver. A bug of its code. A builder
+    refuses a template: its placeholders not matching its values, a quote not
+    closed, a placeholder of its author. A runner refuses a statement run
+    while rows are read, or rows read after their block.
     """
 
-    args: tuple[str, Sql[t.Any]]
+    args: tuple[str, Sql[t.Any] | Statement[t.Any, t.Any]]
 
     @classmethod
-    def for_statement(cls, message: str, sql: Sql[t.Any]) -> t.Self:
+    def for_statement(
+        cls, message: str, sql: Sql[t.Any] | Statement[t.Any, t.Any]
+    ) -> t.Self:
         return cls(message, sql)
 
     @property
-    def sql(self) -> Sql[t.Any]:
+    def sql(self) -> Sql[t.Any] | Statement[t.Any, t.Any]:
+        """
+        What was refused: the whole template given to a builder, or the
+        statement given to a runner. Neither shows its values.
+        """
         return self.args[1]
 
 

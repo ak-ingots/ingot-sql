@@ -6,43 +6,52 @@ import abc
 import asyncio
 import contextlib
 import logging
-import string
 import typing as t
 from collections.abc import AsyncGenerator, AsyncIterator, Iterator
 
-from ingots.puer import Component
+from ingots.puer import Component, Unit
 
-from ..data import Sql, Statement
-from ..errors import SqlDatabaseError, SqlError, SqlStatementError
+from ..data import Statement
+from ..errors import SqlDatabaseError, SqlError
 from .runners import SqlTransaction
+
+if t.TYPE_CHECKING:
+    from ingots.puer import Slot
+
+    from ..queries import SqlQueriesUnit
 
 logger = logging.getLogger(__name__)
 
 
-class BaseSqlDatabase[ConnectionType](Component):
+class BaseSqlDatabase[ConnectionType, DialectType](Unit, Component):
     """
     A database: the pool of the connections of a driver, ``ConnectionType``,
     opened when the component is configured, closed at the shutdown, and
-    the transactions on it. Await it before use, as any component::
+    the transactions on it. It is a unit too, of :attr:`queries`, the
+    builders of the statements of its dialect, ``DialectType`` the marker of
+    it. Await it before use, as any component; its builders need no await::
 
         db = await self.project.sql.databases.default
+        statement = db.queries.sql.build(
+            Sql("INSERT INTO users VALUES ({}, {})", name, age)
+        )
         async with db.transaction() as tx:
-            await tx.execute(Sql("INSERT INTO users VALUES ({}, {})", name, age))
+            await tx.execute(statement)
 
     The base holds the pool: :meth:`_get_pool_size` connections opened by
     :meth:`_connect` when configured, each to one block at a time, one not
     :meth:`_is_reusable` after its block closed by :meth:`_close` and opened
-    again when next needed, all closed at the shutdown. A backend implements
-    those, :meth:`_get_placeholder`, :meth:`_begin`, :meth:`_commit`,
+    again when next needed, all closed at the shutdown. A backend fills
+    :attr:`queries` and implements those, :meth:`_begin`, :meth:`_commit`,
     :meth:`_rollback`, :meth:`_execute`, :meth:`_fetch_all`,
-    :meth:`_fetch_one` and
-    :meth:`_translate_error`. The base translates the errors its hooks
-    raise, never those of the block of a transaction, which are the
-    caller's.
+    :meth:`_fetch_one` and :meth:`_translate_error`. The base translates the
+    errors its hooks raise, never those of the block of a transaction, which
+    are the caller's.
     """
 
     SHUTDOWN_ORDER = 8
 
+    queries: "Slot[SqlQueriesUnit[DialectType]]"
     # a free place of the pool is None: its connection opened when next taken,
     # so that a failure to open one leaves the pool its size
     _pool: asyncio.Queue[ConnectionType | None]
@@ -50,7 +59,9 @@ class BaseSqlDatabase[ConnectionType](Component):
 
     @t.final
     @contextlib.asynccontextmanager
-    async def transaction(self) -> AsyncIterator[SqlTransaction[ConnectionType]]:
+    async def transaction(
+        self,
+    ) -> AsyncIterator[SqlTransaction[ConnectionType, DialectType]]:
         """
         A connection of the pool to the block alone, in a transaction:
         committed when the block ends, rolled back when an exception, a
@@ -73,17 +84,6 @@ class BaseSqlDatabase[ConnectionType](Component):
                 # the connection goes back to the pool out of a transaction
                 await self._roll_back_quietly(connection)
                 raise
-
-    @t.final
-    def compile(self, sql: Sql[t.Any]) -> Statement[t.Any, t.Any]:
-        """
-        The text and the values the driver gets, in its style of
-        placeholders: pure, no database needed, for the tests and the logs.
-        """
-        text: list[str] = []
-        values: list[t.Any] = []
-        self._compile_into(sql, text, values)
-        return Statement("".join(text), tuple(values))
 
     @t.final
     @t.override
@@ -160,49 +160,6 @@ class BaseSqlDatabase[ConnectionType](Component):
         except Exception:
             logger.warning("%r: the rollback failed", self, exc_info=True)
 
-    def _compile_into(
-        self, sql: Sql[t.Any], text: list[str], values: list[t.Any]
-    ) -> None:
-        try:
-            parts = list(string.Formatter().parse(sql.text))
-        except ValueError:
-            raise SqlStatementError.for_statement("a brace unmatched", sql) from None
-        holes = sum(1 for _, field, _, _ in parts if field is not None)
-        if holes != len(sql.values):
-            raise SqlStatementError.for_statement(
-                "the values do not match the placeholders", sql
-            )
-        given = iter(sql.values)
-        for literal, field, spec, conversion in parts:
-            try:
-                text.append(self._escape_literal(literal))
-            except ValueError as error:
-                raise SqlStatementError.for_statement(str(error), sql) from None
-            if field is None:
-                continue
-            if field or spec or conversion:
-                raise SqlStatementError.for_statement("a placeholder is {} alone", sql)
-            value = next(given)
-            if isinstance(value, Sql):
-                self._compile_into(value, text, values)
-            else:
-                values.append(value)
-                text.append(self._get_placeholder(len(values)))
-
-    def _escape_literal(self, text: str) -> str:
-        """
-        The text between the placeholders as the driver reads it: as it is by
-        default; a driver of ``%s`` reads a ``%`` of its own as ``%%``.
-
-        :raises ValueError: the text holds what the driver cannot carry.
-        """
-        return text
-
-    @abc.abstractmethod
-    def _get_placeholder(self, number: int) -> str:
-        """The placeholder of the driver for the value of this number, from 1."""
-        raise NotImplementedError(f"{type(self).__qualname__}._get_placeholder")
-
     @abc.abstractmethod
     def _get_pool_size(self) -> int:
         """The connections of the pool, opened when the database is configured."""
@@ -240,7 +197,7 @@ class BaseSqlDatabase[ConnectionType](Component):
 
     @abc.abstractmethod
     async def _execute(
-        self, connection: ConnectionType, statement: Statement[t.Any, t.Any]
+        self, connection: ConnectionType, statement: Statement[DialectType, t.Any]
     ) -> int:
         """
         Runs a statement: the rows it changed, -1 if it tells none. Cancelled,
@@ -250,7 +207,7 @@ class BaseSqlDatabase[ConnectionType](Component):
 
     @abc.abstractmethod
     def _fetch_all(
-        self, connection: ConnectionType, statement: Statement[t.Any, t.Any]
+        self, connection: ConnectionType, statement: Statement[DialectType, t.Any]
     ) -> AsyncGenerator[tuple[t.Any, ...]]:
         """
         The rows of a query, an asynchronous generator reading a batch at a
@@ -260,7 +217,7 @@ class BaseSqlDatabase[ConnectionType](Component):
 
     @abc.abstractmethod
     async def _fetch_one(
-        self, connection: ConnectionType, statement: Statement[t.Any, t.Any]
+        self, connection: ConnectionType, statement: Statement[DialectType, t.Any]
     ) -> tuple[t.Any, ...] | None:
         """
         The first row of a query, or none, the cursor closed: the cheapest

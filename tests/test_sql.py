@@ -1,10 +1,9 @@
-"""The statements and the errors of the core, no database."""
+"""The templates and the errors of the core, no database."""
 
 import pickle
 import typing as t
 import unittest
 
-from ingot_sql.contrib.aiosqlite import DefaultSqliteDatabase
 from ingot_sql.sql import (
     Sql,
     SqlDatabaseError,
@@ -15,72 +14,10 @@ from ingot_sql.sql import (
 )
 
 
-def compile(sql: Sql) -> Statement[t.Any]:
-    return DefaultSqliteDatabase.__new__(DefaultSqliteDatabase).compile(sql)
-
-
-class CompileTestCase(unittest.TestCase):
-    def test_the_values_are_bound_in_their_order_across_fragments(self) -> None:
-        adult = Sql("age >= {}", 18)
-        query = Sql("SELECT name FROM users WHERE {} AND name LIKE {}", adult, "b%")
-        self.assertEqual(
-            compile(query),
-            Statement(
-                "SELECT name FROM users WHERE age >= ? AND name LIKE ?", (18, "b%")
-            ),
-        )
-
-    def test_a_fragment_without_values_is_put_as_it_is(self) -> None:
-        order = Sql("ORDER BY name")
-        self.assertEqual(
-            compile(Sql("SELECT name FROM users {}", order)).text,
-            "SELECT name FROM users ORDER BY name",
-        )
-
-    def test_double_braces_are_the_braces_themselves(self) -> None:
-        self.assertEqual(
-            compile(Sql("SELECT '{{}}', {}", 1)), Statement("SELECT '{}', ?", (1,))
-        )
-
-    def test_a_statement_unfit_is_refused_before_the_driver(self) -> None:
-        for sql in (
-            Sql("SELECT {}"),
-            Sql("SELECT {}", 1, 2),
-            Sql("SELECT {0}", 1),
-            Sql("SELECT {name}", 1),
-            Sql("SELECT {!r}", 1),
-            Sql("SELECT {:d}", 1),
-            Sql("SELECT '{'"),
-        ):
-            with self.subTest(sql.text), self.assertRaises(SqlStatementError) as caught:
-                compile(sql)
-            self.assertIs(caught.exception.sql, sql)
-
-    def test_the_text_is_escaped_as_the_driver_reads_it(self) -> None:
-        class PercentDatabase(DefaultSqliteDatabase):
-            @t.override
-            def _escape_literal(self, text: str) -> str:
-                if "%s" in text:
-                    raise ValueError("a %s of the text, read as a placeholder")
-                return text.replace("%", "%%")
-
-        db = PercentDatabase.__new__(PercentDatabase)
-        self.assertEqual(
-            db.compile(Sql("SELECT 'a%' WHERE {}", Sql("n = {}", 1))).text,
-            "SELECT 'a%%' WHERE n = ?",
-        )
-        sql = Sql("SELECT '%s', {}", 1)
-        with self.assertRaises(SqlStatementError) as caught:
-            db.compile(sql)
-        self.assertEqual(
-            (str(caught.exception), caught.exception.sql),
-            ("a %s of the text, read as a placeholder", sql),
-        )
-
-    def test_the_values_are_out_of_the_representations(self) -> None:
+class SqlTestCase(unittest.TestCase):
+    def test_the_values_are_out_of_the_repr_of_a_template(self) -> None:
         sql = Sql("SELECT uid FROM users WHERE password = {}", "s3cret")
         self.assertNotIn("s3cret", repr(sql))
-        self.assertNotIn("s3cret", repr(compile(sql)))
         self.assertEqual(sql.values, ("s3cret",))
 
 
@@ -106,3 +43,14 @@ class ErrorsTestCase(unittest.TestCase):
         self.assertEqual(
             (str(error), error.code), ("the database is locked", "SQLITE_BUSY")
         )
+
+    def test_an_error_of_a_runner_holds_the_statement_and_shows_no_value(
+        self,
+    ) -> None:
+        statement: Statement[t.Any] = Statement("SELECT ?", ("s3cret",))
+        error = SqlStatementError.for_statement("rows are read", statement)
+        self.assertIs(error.sql, statement)
+        copy = pickle.loads(pickle.dumps(error))
+        self.assertEqual((str(copy), copy.sql), (str(error), statement))
+        for shown in (str(error), repr(error), str(copy), repr(copy)):
+            self.assertNotIn("s3cret", shown)
