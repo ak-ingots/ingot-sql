@@ -13,10 +13,10 @@ from ingots.testing import ProjectFixture, ProjectTestCase
 from ingot_sql.contrib.aiosqlite import (
     DefaultSqliteDatabase,
     SqliteProject,
+    SqliteQueriesUnit,
     SqliteSqlDatabasesUnit,
-    SqliteSqlQueriesUnit,
-    SqliteSqlTemplateBuilder,
     SqliteSqlUnit,
+    SqliteTemplateBuilder,
 )
 from ingot_sql.sql import Sql, SqlName, SqlStatementError
 
@@ -392,18 +392,18 @@ class HookTestCase(ProjectTestCase):
         self.assertEqual(statement.text, "SELECT   1")
 
 
-class ShopSqlTemplateBuilder(SqliteSqlTemplateBuilder):
+class ShopTemplateBuilder(SqliteTemplateBuilder):
     @t.override
     def _is_keeping_comments(self) -> bool:
         return True
 
 
-class ShopSqlQueriesUnit(SqliteSqlQueriesUnit):
-    sql = Slot(ShopSqlTemplateBuilder)
+class ShopQueriesUnit(SqliteQueriesUnit):
+    sql = Slot(ShopTemplateBuilder)
 
 
 class ShopDatabase(DefaultSqliteDatabase):
-    queries = Slot(ShopSqlQueriesUnit)
+    queries = Slot(ShopQueriesUnit)
 
 
 class ShopSqlDatabasesUnit(SqliteSqlDatabasesUnit):

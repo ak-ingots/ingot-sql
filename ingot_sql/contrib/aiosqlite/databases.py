@@ -26,7 +26,7 @@ from ingot_sql.sql import (
 )
 from ingot_sql.sql.databases import BaseSqlDatabase, SqlDatabasesUnit
 
-from .queries import Sqlite, SqliteSqlQueriesUnit
+from .queries import Sqlite, SqliteQueriesUnit
 
 if t.TYPE_CHECKING:
     from .project import SqliteProject
@@ -51,7 +51,7 @@ class SqliteDatabase(BaseSqlDatabase[aiosqlite.Connection, Sqlite]):
 
     ROWS_A_BATCH: t.ClassVar[int] = 100
 
-    queries = Slot(SqliteSqlQueriesUnit)
+    queries = Slot(SqliteQueriesUnit)
 
     @t.override
     def __repr__(self) -> str:

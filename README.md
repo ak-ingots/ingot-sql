@@ -153,7 +153,7 @@ statement.values  # (18,)
   `_is_keeping_comments()` in its template builder.
 - A template unfit is refused by `build`, `SqlStatementError`: the values not
   matching the placeholders, a brace alone, a quote or a comment not closed,
-  a hint as above,
+  a hint as above, a NUL character in a text or a name,
   a placeholder of the driver written by hand (`?`, `:name`), a fragment
   changing what the text around it means.
 
@@ -189,19 +189,19 @@ import typing as t
 
 from ingot_sql.contrib.aiosqlite import (
     DefaultSqliteDatabase,
-    SqliteSqlQueriesUnit,
-    SqliteSqlTemplateBuilder,
+    SqliteQueriesUnit,
+    SqliteTemplateBuilder,
 )
 from ingots.puer import Slot
 
 
-class AppSqlTemplateBuilder(SqliteSqlTemplateBuilder):
+class AppSqlTemplateBuilder(SqliteTemplateBuilder):
     @t.override
     def _quote_name(self, name: str) -> str:
         return "`" + name.replace("`", "``") + "`"
 
 
-class AppSqlQueriesUnit(SqliteSqlQueriesUnit):
+class AppSqlQueriesUnit(SqliteQueriesUnit):
     sql = Slot(AppSqlTemplateBuilder)
 
 

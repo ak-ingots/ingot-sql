@@ -73,9 +73,10 @@ class SqlTemplateBuilder[DialectType](BaseSqlBuilder[DialectType]):
         """
         :raises SqlStatementError: the template is unfit: its values do not
             match its placeholders, a brace is alone, a quote or a comment
-            is not closed, a hint would be dropped with the comments, the
-            driver would read a placeholder the builder did not put, or a
-            fragment would change the text around it.
+            is not closed, a NUL character is in a text or a name, a hint
+            would be dropped with the comments, the driver would read a
+            placeholder the builder did not put, or a fragment would change
+            the text around it.
         """
         try:
             # asked of each statement: a project without the config fails at
@@ -112,6 +113,7 @@ class SqlTemplateBuilder[DialectType](BaseSqlBuilder[DialectType]):
 
     def _read(self, sql: Sql[t.Any], draft: _Draft) -> None:
         text = sql.text
+        _check_nul(text)
         tokens = [
             token
             for token in scan(text, self.SYNTAX)
@@ -155,6 +157,7 @@ class SqlTemplateBuilder[DialectType](BaseSqlBuilder[DialectType]):
         if isinstance(value, Sql):
             self._read(value, draft)
         elif isinstance(value, SqlName):
+            _check_nul(value.name)
             draft.add_opaque(self._quote_name(value.name))
         else:
             draft.add_value(value)
@@ -184,6 +187,12 @@ class SqlTemplateBuilder[DialectType](BaseSqlBuilder[DialectType]):
             parts.append(self._get_placeholder(number))
             parts.append(self._escape_literal("".join(chunk)))
         return "".join(parts)
+
+
+def _check_nul(text: str) -> None:
+    # libpq ends a statement at it: the server would run the text cut short
+    if _HOLE in text:
+        raise ValueError("a NUL character in a template or a name")
 
 
 class _Draft:

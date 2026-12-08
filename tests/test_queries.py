@@ -223,7 +223,7 @@ class DialectTestCase(ProjectTestCase):
         self.assertIs(self.app.standard.sql, self.app.standard.sql)
 
 
-class ShopSqlTemplateBuilder(PsycopgSqlTemplateBuilder):
+class ShopTemplateBuilder(PsycopgSqlTemplateBuilder):
     @t.override
     def _get_placeholder(self, number: int) -> str:
         return f":p{number}"
@@ -241,7 +241,7 @@ class CountingQueriesUnit(PsycopgSqlQueriesUnit):
 
 
 class ShopQueriesUnit(CountingQueriesUnit):
-    sql = Slot(ShopSqlTemplateBuilder)
+    sql = Slot(ShopTemplateBuilder)
 
 
 class ShopProject(DialectsProject):
@@ -260,7 +260,7 @@ class BuilderTestCase(ProjectTestCase):
     async def test_a_template_builder_replaced_once_is_used_by_the_others(
         self,
     ) -> None:
-        self.assertIsInstance(self.app.shop.sql, ShopSqlTemplateBuilder)
+        self.assertIsInstance(self.app.shop.sql, ShopTemplateBuilder)
         statement = self.app.shop.dql_count.build("users", 18)
         self.assertEqual(statement.text, 'SELECT count(*) FROM "users" WHERE age > :p1')
 
@@ -282,6 +282,24 @@ class RefusalTestCase(ProjectTestCase):
                 with self.assertRaises(SqlStatementError) as caught:
                     self.app.standard.sql.build(sql)
                 self.assertIs(caught.exception.sql, sql)
+
+    async def test_a_nul_character_is_refused_wherever_it_is(self) -> None:
+        for sql in (
+            Sql("SELECT 1\x00"),
+            Sql("SELECT '\x00', {}", SECRET),
+            Sql("SELECT {} -- \x00", SECRET),
+            Sql("SELECT {} WHERE {}", SECRET, Sql("a\x00")),
+            Sql("SELECT {} FROM {}", SECRET, SqlName("a\x00b")),
+        ):
+            with self.subTest(sql.text):
+                with self.assertRaises(SqlStatementError) as caught:
+                    self.app.standard.sql.build(sql)
+                self.assertIs(caught.exception.sql, sql)
+                self.assertNotIn(SECRET, str(caught.exception))
+
+    async def test_a_nul_character_of_a_value_is_bound(self) -> None:
+        statement = self.app.standard.sql.build(Sql("SELECT {}", "a\x00b"))
+        self.assertEqual(statement.values, ("a\x00b",))
 
     async def test_the_error_carries_no_value(self) -> None:
         for sql in (

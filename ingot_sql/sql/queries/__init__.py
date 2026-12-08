@@ -24,8 +24,8 @@ class SqlQueriesUnit[DialectType](Unit):
     declared by type alone: a subclass of a backend fills each with a class
     of its own::
 
-        class SqliteSqlQueriesUnit(SqlQueriesUnit[Sqlite]):
-            sql = Slot(SqliteSqlTemplateBuilder)
+        class SqliteQueriesUnit(SqlQueriesUnit[Sqlite]):
+            sql = Slot(SqliteTemplateBuilder)
 
     An application adds its builders, or replaces one, in a subclass of that.
     The project holding the unit has ``SqlConfigs`` among its settings.

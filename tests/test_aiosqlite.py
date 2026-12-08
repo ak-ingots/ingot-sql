@@ -19,11 +19,11 @@ from ingot_sql.contrib.aiosqlite import (
     Sqlite,
     SqliteDatabase,
     SqliteProject,
+    SqliteQueriesUnit,
     SqliteSqlDatabasesUnit,
-    SqliteSqlQueriesUnit,
-    SqliteSqlTemplateBuilder,
     SqliteSqlUnit,
     SqliteStatement,
+    SqliteTemplateBuilder,
 )
 from ingot_sql.project import SqlProject
 from ingot_sql.sql import (
@@ -384,9 +384,9 @@ class QueriesTestCase(ProjectTestCase):
         db = self.memory.sql.databases.default
         self.assertIsInstance(db, Unit)
         self.assertIsInstance(db, Component)
-        self.assertIsInstance(db.queries, SqliteSqlQueriesUnit)
+        self.assertIsInstance(db.queries, SqliteQueriesUnit)
         self.assertIsInstance(db.queries, SqlQueriesUnit)
-        self.assertIsInstance(db.queries.sql, SqliteSqlTemplateBuilder)
+        self.assertIsInstance(db.queries.sql, SqliteTemplateBuilder)
         self.assertIsInstance(db.queries.sql, SqlTemplateBuilder)
         self.assertEqual(db.queries.sql.full_name, "sql.databases.default.queries.sql")
 
@@ -499,18 +499,18 @@ class RefusedStatementTestCase(ProjectTestCase):
         self.assertNotIn("s3cret", repr(caught.exception))
 
 
-class ShopSqlTemplateBuilder(SqliteSqlTemplateBuilder):
+class ShopTemplateBuilder(SqliteTemplateBuilder):
     @t.override
     def _quote_name(self, name: str) -> str:
         return "`" + name.replace("`", "``") + "`"
 
 
-class ShopSqlQueriesUnit(SqliteSqlQueriesUnit):
-    sql = Slot(ShopSqlTemplateBuilder)
+class ShopQueriesUnit(SqliteQueriesUnit):
+    sql = Slot(ShopTemplateBuilder)
 
 
 class ShopDatabase(DefaultSqliteDatabase):
-    queries = Slot(ShopSqlQueriesUnit)
+    queries = Slot(ShopQueriesUnit)
 
 
 class ShopSqlDatabasesUnit(SqliteSqlDatabasesUnit):
