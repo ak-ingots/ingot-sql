@@ -8,6 +8,7 @@ __all__ = (
     "SqlDatabaseError",
     "SqlError",
     "SqlIntegrityError",
+    "SqlName",
     "SqlStatementError",
     "SqlTransientError",
     "SqlUnit",
@@ -16,7 +17,7 @@ __all__ = (
 
 from ingots.puer import Slot, Unit
 
-from .data import Sql, Statement
+from .data import Sql, SqlName, Statement
 from .databases import SqlDatabasesUnit
 from .errors import (
     SqlDatabaseError,

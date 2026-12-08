@@ -77,7 +77,7 @@ class BaseSqlRunner[ConnectionType]:
         # the type of the row is the promise of the author of the query
         return t.cast(RowType | None, row)
 
-    def _compile(self, sql: Sql[t.Any]) -> Statement:
+    def _compile(self, sql: Sql[t.Any]) -> Statement[t.Any, t.Any]:
         if self._is_reading:
             raise SqlStatementError.for_statement(
                 "a statement while rows are read", sql

@@ -18,10 +18,14 @@ A library (ADR 0003), Python >= 3.14, part of the
 - `project.py`: `SqlProject`, with `SqlSettingsUnit` and the configs
   `SQL_*` (`settings.py`), `SqlLoggingUnit` (`logging.py`, the logger
   `ingot_sql`) and `SqlUnit` (`sql/`).
-- `sql/`: `SqlUnit`; `data.py`, `Sql` and `Statement`; `errors.py`;
+- `sql/`: `SqlUnit`; `data.py`, `Sql`, `SqlName` and `Statement`; `errors.py`;
   `databases/`, `SqlDatabasesUnit` (the slot `default` abstract),
   `BaseSqlDatabase` (`base.py`, the component, its pool, its final flow and
   the hooks of a backend), `BaseSqlRunner` and `SqlTransaction` (`runners.py`).
+- `sql/queries/`: `SqlQueriesUnit`; `BaseSqlBuilder` (`base.py`),
+  `SqlTemplateBuilder` (`template.py`, by default the dialect of SQLite), the
+  state machine it reads by (`scanner.py`) and the description of a syntax,
+  `SqlSyntax` and `SqlQuote` (`data.py`). No database holds them yet.
 - `contrib/aiosqlite/`: SQLite under the extra `aiosqlite`, the same set a
   backend addon gives: `SqliteDatabase`, `DefaultSqliteDatabase`,
   `SqliteConfigs`, `SqliteSettingsUnit`, `SqliteSqlDatabasesUnit`,

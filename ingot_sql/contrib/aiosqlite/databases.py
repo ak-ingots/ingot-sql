@@ -110,7 +110,7 @@ class SqliteDatabase(BaseSqlDatabase[aiosqlite.Connection]):
 
     @t.override
     async def _execute(
-        self, connection: aiosqlite.Connection, statement: Statement
+        self, connection: aiosqlite.Connection, statement: Statement[t.Any, t.Any]
     ) -> int:
         try:
             async with connection.execute(statement.text, statement.values) as cursor:
@@ -122,7 +122,7 @@ class SqliteDatabase(BaseSqlDatabase[aiosqlite.Connection]):
 
     @t.override
     async def _fetch_all(
-        self, connection: aiosqlite.Connection, statement: Statement
+        self, connection: aiosqlite.Connection, statement: Statement[t.Any, t.Any]
     ) -> AsyncGenerator[tuple[t.Any, ...]]:
         try:
             async with connection.execute(statement.text, statement.values) as cursor:
@@ -135,7 +135,7 @@ class SqliteDatabase(BaseSqlDatabase[aiosqlite.Connection]):
 
     @t.override
     async def _fetch_one(
-        self, connection: aiosqlite.Connection, statement: Statement
+        self, connection: aiosqlite.Connection, statement: Statement[t.Any, t.Any]
     ) -> tuple[t.Any, ...] | None:
         try:
             async with connection.execute(statement.text, statement.values) as cursor:
