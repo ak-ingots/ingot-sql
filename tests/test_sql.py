@@ -15,7 +15,7 @@ from ingot_sql.sql import (
 )
 
 
-def compile(sql: Sql) -> Statement:
+def compile(sql: Sql) -> Statement[t.Any]:
     return DefaultSqliteDatabase.__new__(DefaultSqliteDatabase).compile(sql)
 
 

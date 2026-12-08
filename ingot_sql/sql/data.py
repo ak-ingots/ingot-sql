@@ -1,6 +1,9 @@
-"""The statements: :class:`Sql` as the code writes it, :class:`Statement` as sent."""
+"""
+The statements: :class:`Sql` as the code writes it, :class:`SqlName` a name
+put into it, :class:`Statement` as sent.
+"""
 
-__all__ = ("Sql", "Statement")
+__all__ = ("Sql", "SqlName", "Statement")
 
 import dataclasses
 import typing as t
@@ -51,10 +54,21 @@ class Sql[RowType = tuple[t.Any, ...]]:
 
 
 @dataclasses.dataclass(frozen=True)
-class Statement:
+class SqlName:
+    """
+    A name of a table or a column, a value of a :class:`Sql` that a template
+    builder puts into the text, quoted by its dialect.
+    """
+
+    name: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Statement[DialectType, RowType = tuple[t.Any, ...]]:
     """
     What goes to the driver: the text in its style of placeholders, ``?``,
-    ``%s`` or ``$1``, and the values in their order.
+    ``%s`` or ``$1``, and the values in their order. ``DialectType``, the
+    dialect of the text, and ``RowType`` are markers for mypy alone.
     """
 
     text: str

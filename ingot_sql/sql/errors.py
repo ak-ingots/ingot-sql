@@ -27,8 +27,8 @@ class SqlError(Exception):
 class SqlStatementError(SqlError):
     """
     A statement unfit, found before the driver: its placeholders not
-    matching its values, a statement while rows are read. A bug of its
-    code.
+    matching its values, a quote not closed, a placeholder of its author, a
+    statement while rows are read. A bug of its code.
     """
 
     args: tuple[str, Sql[t.Any]]

@@ -75,7 +75,7 @@ class BaseSqlDatabase[ConnectionType](Component):
                 raise
 
     @t.final
-    def compile(self, sql: Sql[t.Any]) -> Statement:
+    def compile(self, sql: Sql[t.Any]) -> Statement[t.Any, t.Any]:
         """
         The text and the values the driver gets, in its style of
         placeholders: pure, no database needed, for the tests and the logs.
@@ -239,7 +239,9 @@ class BaseSqlDatabase[ConnectionType](Component):
         raise NotImplementedError(f"{type(self).__qualname__}._rollback")
 
     @abc.abstractmethod
-    async def _execute(self, connection: ConnectionType, statement: Statement) -> int:
+    async def _execute(
+        self, connection: ConnectionType, statement: Statement[t.Any, t.Any]
+    ) -> int:
         """
         Runs a statement: the rows it changed, -1 if it tells none. Cancelled,
         it stops the statement in the driver, if the driver runs it on.
@@ -248,7 +250,7 @@ class BaseSqlDatabase[ConnectionType](Component):
 
     @abc.abstractmethod
     def _fetch_all(
-        self, connection: ConnectionType, statement: Statement
+        self, connection: ConnectionType, statement: Statement[t.Any, t.Any]
     ) -> AsyncGenerator[tuple[t.Any, ...]]:
         """
         The rows of a query, an asynchronous generator reading a batch at a
@@ -258,7 +260,7 @@ class BaseSqlDatabase[ConnectionType](Component):
 
     @abc.abstractmethod
     async def _fetch_one(
-        self, connection: ConnectionType, statement: Statement
+        self, connection: ConnectionType, statement: Statement[t.Any, t.Any]
     ) -> tuple[t.Any, ...] | None:
         """
         The first row of a query, or none, the cursor closed: the cheapest
