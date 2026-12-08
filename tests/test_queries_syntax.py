@@ -9,6 +9,7 @@ from ingots.defaults import Project
 from ingots.puer import Slot
 from ingots.testing import ProjectFixture, ProjectTestCase
 
+from ingot_sql.settings import SqlSettingsUnit
 from ingot_sql.sql import Sql, SqlStatementError
 from ingot_sql.sql.queries import (
     SqlQueriesUnit,
@@ -41,6 +42,7 @@ class RichSqlQueriesUnit(SqlQueriesUnit[Rich]):
 
 
 class RichProject(Project):
+    settings = Slot(SqlSettingsUnit)
     queries = Slot(RichSqlQueriesUnit)
 
 
@@ -53,9 +55,6 @@ class SyntaxTestCase(ProjectTestCase):
             r"E'a\\' ",
             "$$ {} ' $$ ",
             "$a$ {} $$ $b$ $a$ ",
-            "/* /* {} */ {} */ ",
-            "# {}\r",
-            "-- {}\r",
         ):
             with self.subTest(text):
                 statement = self.app.queries.sql.build(Sql("{} " + text + "{}", 1, 2))

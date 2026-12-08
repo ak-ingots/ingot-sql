@@ -28,6 +28,7 @@ class SqlQueriesUnit[DialectType](Unit):
             sql = Slot(SqliteSqlTemplateBuilder)
 
     An application adds its builders, or replaces one, in a subclass of that.
+    The project holding the unit has ``SqlConfigs`` among its settings.
     """
 
     sql: "Slot[SqlTemplateBuilder[DialectType]]"
