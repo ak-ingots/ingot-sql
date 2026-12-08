@@ -5,8 +5,8 @@ the core being of this dialect.
 
 __all__ = (
     "Sqlite",
-    "SqliteSqlQueriesUnit",
-    "SqliteSqlTemplateBuilder",
+    "SqliteQueriesUnit",
+    "SqliteTemplateBuilder",
     "SqliteStatement",
 )
 
@@ -25,14 +25,14 @@ class Sqlite:
 type SqliteStatement[RowType = tuple[t.Any, ...]] = Statement[Sqlite, RowType]
 
 
-class SqliteSqlTemplateBuilder(SqlTemplateBuilder[Sqlite]):
+class SqliteTemplateBuilder(SqlTemplateBuilder[Sqlite]):
     """The statements of a template, as SQLite reads them."""
 
 
-class SqliteSqlQueriesUnit(SqlQueriesUnit[Sqlite]):
+class SqliteQueriesUnit(SqlQueriesUnit[Sqlite]):
     """
     The builders of SQLite, ``db.queries`` of a
     :class:`~ingot_sql.contrib.aiosqlite.SqliteDatabase`.
     """
 
-    sql = Slot(SqliteSqlTemplateBuilder)
+    sql = Slot(SqliteTemplateBuilder)

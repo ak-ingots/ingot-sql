@@ -31,7 +31,7 @@ A library (ADR 0003), Python >= 3.14, part of the
   backend addon gives: `SqliteDatabase`, `DefaultSqliteDatabase`,
   `SqliteConfigs`, `SqliteSettingsUnit`, `SqliteSqlDatabasesUnit`,
   `SqliteSqlUnit`, `SqliteProject`; the dialect (`queries.py`), `Sqlite`,
-  `SqliteStatement`, `SqliteSqlTemplateBuilder`, `SqliteSqlQueriesUnit`.
+  `SqliteStatement`, `SqliteTemplateBuilder`, `SqliteQueriesUnit`.
 - `testing/contracts/`: `SqlDatabaseContract`, run by `tests/test_aiosqlite.py`
   on a file; `tests/test_readme.py` runs the README for consumers.
 - `python -m ingot_sql` runs the addon on its own (prefix `INGOT`).
