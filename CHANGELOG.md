@@ -5,6 +5,13 @@ ingot-sql is rewritten from scratch starting with 0.7.0; versions up to
 
 <!-- towncrier release notes start -->
 
+## [0.13.0] - 2026-12-11
+### Changed
+- **Breaking:** `Sql` is `BaseSqlTemplate`, the base of the template of a backend, `SqliteTemplate` for SQLite: `SqliteTemplate("age >= {}")` holds a text alone, and `build(*params)` gives a `Statement`, in place of `Sql(text, *values)` and `db.queries.sql.build(sql)`. A param is a value of the new `SqlValue`, `str`, `int`, `float`, `bytes` or `None` (a date, a `UUID` or a `Decimal` is converted by the caller), a `SqlName` or a `Statement` of the same dialect, a fragment. `db.queries.create_template(text)` is the `BaseSqlTemplate` of the backend of a database, for code of any dialect. A template reads no SQL and is refused when made if it holds `'`, `"`, a backtick, `$`, `--`, `/*`, NUL, a brace outside `{}` or a digit right after `{}`, SQLite also `[`, `?`, `:`, `@`, `#`: literals are values now, and `{{` and `}}` are gone; a NUL in a `SqlName` is refused. `SqlQueriesUnit` is `BaseSqlQueriesUnit`, only a frame for the units of the backends, and `SqliteSqlQueriesUnit` is `SqliteQueriesUnit`; a backend overrides `create_template` of its queries unit, and `_get_placeholder` and `_quote_name` of its `BaseSqlTemplate`. `SqlDatabaseContract` builds by `db.queries.create_template(text)` and no longer checks literals and comments.
+
+### Removed
+- **Breaking:** `SqlTemplateBuilder`, `SqliteSqlTemplateBuilder`, `BaseSqlBuilder`, `SqlSyntax` and `SqlQuote`, and the slot `sql` of `BaseSqlQueriesUnit`: `db.queries.create_template(text)` gives the template of the backend.
+
 ## [0.12.0] - 2026-12-08
 ### Added
 - `ingot_sql.sql.queries`: the builders of the statements of a dialect, `SqlQueriesUnit` with `SqlTemplateBuilder`, and `SqlName` for the names of tables and columns. The template builder passes literals, quoted names and comments as written, and refuses a statement whose driver would read a placeholder it did not put. `Statement` is typed by its dialect, `Statement[DialectType, RowType]`.
