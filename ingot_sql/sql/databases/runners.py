@@ -20,8 +20,8 @@ class BaseSqlRunner[ConnectionType, DialectType]:
     """
     Runs the statements of a block on the connection the block holds alone,
     by the hooks of its database, their errors translated. It takes a
-    :class:`~ingot_sql.sql.Statement` of the dialect of the database, built by
-    its :attr:`~ingot_sql.sql.databases.BaseSqlDatabase.queries`. While the rows of
+    :class:`~ingot_sql.sql.Statement` of the dialect of the database, as the
+    ``BaseSqlTemplate`` of its backend builds it. While the rows of
     :meth:`fetch_all` are read, no other statement runs: a connection of MySQL
     reads one result at a time.
     """
@@ -58,9 +58,9 @@ class BaseSqlRunner[ConnectionType, DialectType]:
         a time; the cursor closed when the block ends, read to the end or
         left by ``break``. A list or an aggregate is the caller's::
 
-            query = db.queries.sql.build(
-                Sql[tuple[str, int]]("SELECT name, age FROM users")
-            )
+            users: BaseSqlTemplate[DialectType, tuple[str, int]]
+            users = db.queries.create_template("SELECT name, age FROM users")
+            query = users.build()
             async with tx.fetch_all(query) as rows:
                 async for name, age in rows:
                     ...

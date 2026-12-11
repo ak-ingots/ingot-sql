@@ -1,34 +1,40 @@
 """
-The queries of a dialect: the builders that make its statements, pure, no
-database needed; ``db.queries`` of a database.
+The queries of a dialect, ``db.queries`` of a database: the templates of its backend,
+no database needed.
 """
 
-__all__ = (
-    "BaseSqlBuilder",
-    "SqlQueriesUnit",
-    "SqlQuote",
-    "SqlSyntax",
-    "SqlTemplateBuilder",
-)
+__all__ = ("BaseSqlQueriesUnit",)
 
-from ingots.puer import Slot, Unit
+import typing as t
 
-from .base import BaseSqlBuilder
-from .data import SqlQuote, SqlSyntax
-from .template import SqlTemplateBuilder
+from ingots.puer import Unit
+
+from ..template import BaseSqlTemplate
 
 
-class SqlQueriesUnit[DialectType](Unit):
+class BaseSqlQueriesUnit[DialectType](Unit):
     """
-    The builders of a dialect, ``DialectType`` its marker. The slots are
-    declared by type alone: a subclass of a backend fills each with a class
-    of its own::
+    The queries of a dialect, ``DialectType`` its marker: a backend gives the
+    template of its own by :meth:`create_template`::
 
-        class SqliteQueriesUnit(SqlQueriesUnit[Sqlite]):
-            sql = Slot(SqliteTemplateBuilder)
-
-    An application adds its builders, or replaces one, in a subclass of that.
-    The project holding the unit has ``SqlConfigs`` among its settings.
+        class SqliteQueriesUnit(BaseSqlQueriesUnit[Sqlite]):
+            @t.override
+            def create_template(self, text: t.LiteralString) -> SqliteTemplate[t.Any]:
+                return SqliteTemplate(text)
     """
 
-    sql: "Slot[SqlTemplateBuilder[DialectType]]"
+    def create_template(
+        self, text: t.LiteralString
+    ) -> BaseSqlTemplate[DialectType, t.Any]:
+        """
+        A template of the backend, for code written for any dialect. The row
+        is named by the annotation::
+
+            names: BaseSqlTemplate[DialectType, tuple[str]]
+            names = db.queries.create_template("SELECT name FROM users")
+
+        Each call makes one: keep those to be used again.
+
+        :raises SqlStatementError: the text holds what the backend refuses.
+        """
+        raise NotImplementedError(f"{type(self).__qualname__}.create_template")

@@ -13,7 +13,7 @@ __all__ = (
     "SqliteSettingsUnit",
     "SqliteSqlDatabasesUnit",
     "SqliteQueriesUnit",
-    "SqliteTemplateBuilder",
+    "SqliteTemplate",
     "SqliteSqlUnit",
     "SqliteStatement",
 )
@@ -25,10 +25,5 @@ from .databases import (
     SqliteSqlUnit,
 )
 from .project import SqliteProject
-from .queries import (
-    Sqlite,
-    SqliteQueriesUnit,
-    SqliteStatement,
-    SqliteTemplateBuilder,
-)
+from .queries import Sqlite, SqliteQueriesUnit, SqliteStatement, SqliteTemplate
 from .settings import SqliteConfigs, SqliteSettingsUnit

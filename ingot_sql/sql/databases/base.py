@@ -18,7 +18,7 @@ from .runners import SqlTransaction
 if t.TYPE_CHECKING:
     from ingots.puer import Slot
 
-    from ..queries import SqlQueriesUnit
+    from ..queries import BaseSqlQueriesUnit
 
 logger = logging.getLogger(__name__)
 
@@ -27,14 +27,13 @@ class BaseSqlDatabase[ConnectionType, DialectType](Unit, Component):
     """
     A database: the pool of the connections of a driver, ``ConnectionType``,
     opened when the component is configured, closed at the shutdown, and
-    the transactions on it. It is a unit too, of :attr:`queries`, the
-    builders of the statements of its dialect, ``DialectType`` the marker of
-    it. Await it before use, as any component; its builders need no await::
+    the transactions on it. It is a unit too, of :attr:`queries`, those of
+    its dialect, ``DialectType`` the marker of it. Await it before use, as
+    any component; its queries need no await::
 
         db = await self.project.sql.databases.default
-        statement = db.queries.sql.build(
-            Sql("INSERT INTO users VALUES ({}, {})", name, age)
-        )
+        insert = db.queries.create_template("INSERT INTO users VALUES ({}, {})")
+        statement = insert.build(name, age)
         async with db.transaction() as tx:
             await tx.execute(statement)
 
@@ -51,7 +50,7 @@ class BaseSqlDatabase[ConnectionType, DialectType](Unit, Component):
 
     SHUTDOWN_ORDER = 8
 
-    queries: "Slot[SqlQueriesUnit[DialectType]]"
+    queries: "Slot[BaseSqlQueriesUnit[DialectType]]"
     # a free place of the pool is None: its connection opened when next taken,
     # so that a failure to open one leaves the pool its size
     _pool: asyncio.Queue[ConnectionType | None]

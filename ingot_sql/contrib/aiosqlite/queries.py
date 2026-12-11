@@ -1,21 +1,14 @@
 """
-The dialect of SQLite: its marker, its statements and its builders, those of
-the core being of this dialect.
+The dialect of SQLite: its marker, its statements, its ``BaseSqlTemplate`` and the unit
+of its queries.
 """
 
-__all__ = (
-    "Sqlite",
-    "SqliteQueriesUnit",
-    "SqliteTemplateBuilder",
-    "SqliteStatement",
-)
+__all__ = ("Sqlite", "SqliteQueriesUnit", "SqliteTemplate", "SqliteStatement")
 
-import typing as t  # noqa: F401, pyflakes does not read a default of a type parameter
+import typing as t
 
-from ingots.puer import Slot
-
-from ingot_sql.sql import Statement
-from ingot_sql.sql.queries import SqlQueriesUnit, SqlTemplateBuilder
+from ingot_sql.sql import BaseSqlTemplate, Statement
+from ingot_sql.sql.queries import BaseSqlQueriesUnit
 
 
 class Sqlite:
@@ -25,14 +18,27 @@ class Sqlite:
 type SqliteStatement[RowType = tuple[t.Any, ...]] = Statement[Sqlite, RowType]
 
 
-class SqliteTemplateBuilder(SqlTemplateBuilder[Sqlite]):
-    """The statements of a template, as SQLite reads them."""
+class SqliteTemplate[RowType = tuple[t.Any, ...]](BaseSqlTemplate[Sqlite, RowType]):
+    """A template of SQLite, its placeholder ``?``."""
+
+    # ``[`` quotes a name; ``?``, ``:a``, ``@a`` and ``#a`` are placeholders
+    FORBIDDEN = (*BaseSqlTemplate.FORBIDDEN, "[", "?", ":", "@", "#")
+
+    @t.override
+    def _get_placeholder(self) -> str:
+        return "?"
+
+    @t.override
+    def _quote_name(self, name: str) -> str:
+        return '"' + name.replace('"', '""') + '"'
 
 
-class SqliteQueriesUnit(SqlQueriesUnit[Sqlite]):
+class SqliteQueriesUnit(BaseSqlQueriesUnit[Sqlite]):
     """
-    The builders of SQLite, ``db.queries`` of a
+    The queries of SQLite, ``db.queries`` of a
     :class:`~ingot_sql.contrib.aiosqlite.SqliteDatabase`.
     """
 
-    sql = Slot(SqliteTemplateBuilder)
+    @t.override
+    def create_template(self, text: t.LiteralString) -> SqliteTemplate[t.Any]:
+        return SqliteTemplate(text)

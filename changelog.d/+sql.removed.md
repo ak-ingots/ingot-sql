@@ -1,0 +1,1 @@
+**Breaking:** `SqlTemplateBuilder`, `SqliteSqlTemplateBuilder`, `BaseSqlBuilder`, `SqlSyntax` and `SqlQuote`, and the slot `sql` of `BaseSqlQueriesUnit`: `db.queries.create_template(text)` gives the template of the backend.
