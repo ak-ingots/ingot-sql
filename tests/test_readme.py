@@ -50,9 +50,13 @@ class ReadmeTestCase(unittest.TestCase):
         self.assertEqual(paths, ["app/project.py", "app/__main__.py"])
 
     def test_the_statements_are_built_before_they_are_run(self) -> None:
-        self.assertIn("queries.sql.build(", self.readme)
-        self.assertNotIn("db.compile", self.readme)
-        self.assertNotRegex(self.readme, r"tx\.(execute|fetch_one|fetch_all)\(Sql\b")
+        self.assertIn("queries.create_template(", self.readme)
+        self.assertIn(".build(", self.readme)
+        for removed in ("db.compile", "queries.sql.build", "SqlTemplateBuilder"):
+            self.assertNotIn(removed, self.readme)
+        self.assertNotRegex(
+            self.readme, r"tx\.(execute|fetch_one|fetch_all)\(BaseSqlTemplate\b"
+        )
 
     def test_the_commands_run(self) -> None:
         commands = COMMAND.findall(self.readme)

@@ -8,7 +8,7 @@ __all__ = ("SqlConfigs", "SqlSettingsUnit")
 import logging
 
 from ingots.defaults.settings import SettingsUnit
-from ingots.defaults.settings.configs import BoolConfig, Configs, LogLevelConfig
+from ingots.defaults.settings.configs import Configs, LogLevelConfig
 from ingots.puer import Slot
 
 
@@ -19,7 +19,6 @@ class SqlConfigs(Configs):
     """
 
     SQL_LOGGING_LEVEL = LogLevelConfig(logging.INFO)
-    SQL_KEEP_COMMENTS = BoolConfig(False)
 
 
 class SqlSettingsUnit(SettingsUnit):

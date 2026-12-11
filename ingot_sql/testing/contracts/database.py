@@ -1,6 +1,7 @@
 """
 The contract of a database: what a backend guarantees, whatever its driver.
-Its statements are of the SQL every backend speaks, on a table of its own.
+Its statements are of the SQL every backend speaks, with no literal in a
+template, on a table of its own.
 """
 
 __all__ = ("SqlDatabaseContract",)
@@ -11,7 +12,7 @@ import contextlib
 import typing as t
 
 from ingot_sql.sql import (
-    Sql,
+    BaseSqlTemplate,
     SqlDatabaseError,
     SqlIntegrityError,
     SqlName,
@@ -33,13 +34,10 @@ class Failure(Exception):
 class SqlDatabaseContract(BaseSqlContract):
     """
     The default database of a project: a transaction commits, rolls back on
-    an error and a cancellation, holds its connection alone; its builders
-    make statements the server reads as written, the comments left out by
-    default, their values bound and their names quoted; the rows stream; the
-    errors of the driver are those of the core, by kind.
-
-    The comments as ``SQL_KEEP_COMMENTS`` of the project says: run it once
-    for each value the application uses.
+    an error and a cancellation, holds its connection alone; the ``BaseSqlTemplate`` of
+    its queries makes statements the server reads as built, their values bound
+    and their names quoted; the rows stream; the errors of the driver are
+    those of the core, by kind.
     """
 
     @abc.abstractmethod
@@ -56,17 +54,31 @@ class SqlDatabaseContract(BaseSqlContract):
         await super().asyncSetUp()
         self.db: BaseSqlDatabase[t.Any, t.Any]
         self.db = await self.project.sql.databases.default
-        drop = self.db.queries.sql.build(Sql("DROP TABLE IF EXISTS ingot_sql_contract"))
-        create = self.db.queries.sql.build(
-            Sql(
-                "CREATE TABLE ingot_sql_contract"
-                " (name VARCHAR(100) PRIMARY KEY, age INT NOT NULL)"
-            )
-        )
+        drop = self.db.queries.create_template(
+            "DROP TABLE IF EXISTS ingot_sql_contract"
+        ).build()
+        create = self.db.queries.create_template(
+            "CREATE TABLE ingot_sql_contract"
+            " (name VARCHAR(100) PRIMARY KEY, age INT NOT NULL)"
+        ).build()
         async with self.db.transaction() as tx:
             await tx.execute(drop)
             await tx.execute(create)
         self.addAsyncCleanup(self._run, drop)
+
+    async def test_a_template_that_could_move_a_placeholder_is_refused(
+        self,
+    ) -> None:
+        # what every backend refuses: a ``FORBIDDEN`` redeclared must keep it
+        for text in (
+            "SELECT '{}'",
+            'SELECT "a"',
+            "SELECT 1 -- {}",
+            "SELECT /* {} */ 1",
+            "SELECT {}1",
+        ):
+            with self.subTest(text), self.assertRaises(SqlStatementError):
+                self.db.queries.create_template(text)
 
     async def test_a_transaction_commits_at_the_end_of_its_block(self) -> None:
         async with self.db.transaction() as tx:
@@ -118,64 +130,28 @@ class SqlDatabaseContract(BaseSqlContract):
         async with self.db.transaction() as tx:
             for name, age in (("al", 30), ("bo", 12), ("b'; DROP TABLE x; --", 40)):
                 await self._insert(tx, name, age)
-            adult = Sql("age >= {}", 18)
-            query = self.db.queries.sql.build(
-                Sql(
-                    "SELECT name FROM ingot_sql_contract"
-                    " WHERE {} AND name LIKE {} ORDER BY name",
-                    adult,
-                    "b%",
-                )
-            )
+            adult = self.db.queries.create_template("age >= {}").build(18)
+            query = self.db.queries.create_template(
+                "SELECT name FROM ingot_sql_contract"
+                " WHERE {} AND name LIKE {} ORDER BY name"
+            ).build(adult, "b%")
             async with tx.fetch_all(query) as rows:
                 self.assertEqual(
                     [row async for row in rows], [("b'; DROP TABLE x; --",)]
                 )
 
-    async def test_a_percent_sign_of_the_text_is_itself(self) -> None:
+    async def test_the_values_reach_the_server_as_given(self) -> None:
+        values = ("{}", "it's", 'say "x"', "?", "%s", "-- /* #", 1)
+        query = self.db.queries.create_template(
+            "SELECT {}, {}, {}, {}, {}, {}, {}"
+        ).build(*values)
         async with self.db.transaction() as tx:
-            for name in ("al", "bo"):
-                await self._insert(tx, name, 30)
-            query = self.db.queries.sql.build(
-                Sql(
-                    "SELECT name FROM ingot_sql_contract"
-                    " WHERE name LIKE 'a%' AND age >= {}",
-                    18,
-                )
-            )
-            async with tx.fetch_all(query) as rows:
-                self.assertEqual([row async for row in rows], [("al",)])
-
-    async def test_the_literals_reach_the_server_as_written(self) -> None:
-        query = self.db.queries.sql.build(
-            Sql(
-                "SELECT '{}', '{{1,2}}', 'it''s', 'say \"{x}\"', '?', {}"
-                " /* it's \"{}\" ? */ -- it's {} ?",
-                1,
-            )
-        )
-        async with self.db.transaction() as tx:
-            row = await tx.fetch_one(query)
-        self.assertEqual(row, ("{}", "{{1,2}}", "it's", 'say "{x}"', "?", 1))
-
-    async def test_the_comments_are_dropped_or_kept_by_the_config(self) -> None:
-        is_keeping = self.project.settings.configs.SQL_KEEP_COMMENTS
-        query = self.db.queries.sql.build(Sql("SELECT/* it's ? {} */{} -- c", 1))
-        self.assertEqual("/*" in query.text, is_keeping)
-        self.assertEqual("--" in query.text, is_keeping)
-        async with self.db.transaction() as tx:
-            self.assertEqual(await tx.fetch_one(query), (1,))
-        hint = Sql("SELECT /*+ x */ {}", 1)
-        if is_keeping:
-            self.assertIn("/*+ x */", self.db.queries.sql.build(hint).text)
-        else:
-            with self.assertRaises(SqlStatementError):
-                self.db.queries.sql.build(hint)
+            self.assertEqual(await tx.fetch_one(query), values)
 
     async def test_the_names_are_quoted_by_the_dialect(self) -> None:
         table, name = SqlName("ingot_sql_contract"), SqlName("name")
-        query = self.db.queries.sql.build(
-            Sql("SELECT {} FROM {} ORDER BY {}", name, table, name)
+        query = self.db.queries.create_template("SELECT {} FROM {} ORDER BY {}").build(
+            name, table, name
         )
         async with self.db.transaction() as tx:
             await self._insert(tx, "al", 30)
@@ -185,35 +161,37 @@ class SqlDatabaseContract(BaseSqlContract):
         async with self.db.transaction() as tx:
             for name in ("al", "bo", "cy"):
                 await self._insert(tx, name, 30)
-            update = self.db.queries.sql.build(
-                Sql("UPDATE ingot_sql_contract SET age = {} WHERE age = {}", 31, 30)
-            )
+            update = self.db.queries.create_template(
+                "UPDATE ingot_sql_contract SET age = {} WHERE age = {}"
+            ).build(31, 30)
             self.assertEqual(await tx.execute(update), 3)
 
     async def test_the_rows_stream_and_a_block_left_early_closes_them(self) -> None:
         async with self.db.transaction() as tx:
             for n in range(ROWS):
                 await self._insert(tx, f"n{n:04}", n)
-            query = self.db.queries.sql.build(
-                Sql("SELECT age FROM ingot_sql_contract ORDER BY name")
-            )
+            query = self.db.queries.create_template(
+                "SELECT age FROM ingot_sql_contract ORDER BY name"
+            ).build()
             async with tx.fetch_all(query) as rows:
                 self.assertEqual(sum([age async for (age,) in rows]), sum(range(ROWS)))
             async with tx.fetch_all(query) as rows:
                 self.assertEqual(
                     [await anext(rows) for _ in range(3)], [(0,), (1,), (2,)]
                 )
-            delete = self.db.queries.sql.build(
-                Sql("DELETE FROM ingot_sql_contract WHERE age >= {}", 3)
-            )
+            delete = self.db.queries.create_template(
+                "DELETE FROM ingot_sql_contract WHERE age >= {}"
+            ).build(3)
             self.assertEqual(await tx.execute(delete), ROWS - 3)
         self.assertEqual(len(await self._get_names()), 3)
 
     async def test_no_statement_runs_while_rows_are_read(self) -> None:
-        query = self.db.queries.sql.build(Sql("SELECT name FROM ingot_sql_contract"))
-        refused = self.db.queries.sql.build(
-            Sql("DELETE FROM ingot_sql_contract WHERE name <> {}", "s3cret")
-        )
+        query = self.db.queries.create_template(
+            "SELECT name FROM ingot_sql_contract"
+        ).build()
+        refused = self.db.queries.create_template(
+            "DELETE FROM ingot_sql_contract WHERE name <> {}"
+        ).build("s3cret")
         async with self.db.transaction() as tx:
             await self._insert(tx, "al", 30)
             async with tx.fetch_all(query):
@@ -230,9 +208,9 @@ class SqlDatabaseContract(BaseSqlContract):
         self.assertEqual(await self._get_names(), ["al"])
 
     async def test_rows_are_not_read_after_their_block(self) -> None:
-        query = self.db.queries.sql.build(
-            Sql("SELECT name FROM ingot_sql_contract WHERE name <> {}", "s3cret")
-        )
+        query = self.db.queries.create_template(
+            "SELECT name FROM ingot_sql_contract WHERE name <> {}"
+        ).build("s3cret")
         async with self.db.transaction() as tx:
             await self._insert(tx, "al", 30)
             async with tx.fetch_all(query) as rows:
@@ -243,9 +221,9 @@ class SqlDatabaseContract(BaseSqlContract):
 
     async def test_fetch_one_gives_the_first_row_or_none(self) -> None:
         async with self.db.transaction() as tx:
-            query = self.db.queries.sql.build(
-                Sql("SELECT age FROM ingot_sql_contract ORDER BY name")
-            )
+            query = self.db.queries.create_template(
+                "SELECT age FROM ingot_sql_contract ORDER BY name"
+            ).build()
             self.assertIsNone(await tx.fetch_one(query))
             await self._insert(tx, "bo", 12)
             await self._insert(tx, "al", 30)
@@ -274,9 +252,9 @@ class SqlDatabaseContract(BaseSqlContract):
         self.assertEqual(await self._get_names(), ["al"])
 
     async def test_a_table_missing_is_a_database_error(self) -> None:
-        query = self.db.queries.sql.build(
-            Sql("SELECT * FROM ingot_sql_contract_missing")
-        )
+        query = self.db.queries.create_template(
+            "SELECT * FROM ingot_sql_contract_missing"
+        ).build()
         with self.assertRaises(SqlDatabaseError) as caught:
             async with self.db.transaction() as tx:
                 await tx.execute(query)
@@ -292,13 +270,16 @@ class SqlDatabaseContract(BaseSqlContract):
     async def _insert(
         self, tx: SqlTransaction[t.Any, t.Any], name: str, age: int | None
     ) -> int:
-        sql = Sql("INSERT INTO ingot_sql_contract VALUES ({}, {})", name, age)
-        return await tx.execute(self.db.queries.sql.build(sql))
+        sql = self.db.queries.create_template(
+            "INSERT INTO ingot_sql_contract VALUES ({}, {})"
+        )
+        return await tx.execute(sql.build(name, age))
 
     async def _get_names(self) -> list[str]:
-        query = self.db.queries.sql.build(
-            Sql[tuple[str]]("SELECT name FROM ingot_sql_contract ORDER BY name")
+        sql: BaseSqlTemplate[t.Any, tuple[str]] = self.db.queries.create_template(
+            "SELECT name FROM ingot_sql_contract ORDER BY name"
         )
+        query = sql.build()
         async with self.db.transaction() as tx, tx.fetch_all(query) as rows:
             return [name async for (name,) in rows]
 

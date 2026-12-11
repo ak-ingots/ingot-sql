@@ -1,6 +1,6 @@
 """
-Dialects of the tests, each declaring what it does differently, and the
-project that holds their queries: no database anywhere.
+Dialects of the tests, each as a backend declares its own, and the project
+that holds their queries units: no database anywhere.
 """
 
 import typing as t
@@ -8,16 +8,9 @@ import typing as t
 from ingots.defaults import Project
 from ingots.puer import Slot
 
-from ingot_sql.settings import SqlSettingsUnit
-from ingot_sql.sql.queries import SqlQueriesUnit, SqlTemplateBuilder
-
-
-class Standard:
-    """The dialect of the core, nothing overridden."""
-
-
-class Numbered:
-    """Placeholders numbered, ``$1``."""
+from ingot_sql.contrib.aiosqlite import SqliteQueriesUnit
+from ingot_sql.sql import BaseSqlTemplate, SqlStatementError
+from ingot_sql.sql.queries import BaseSqlQueriesUnit
 
 
 class Psycopg:
@@ -28,62 +21,50 @@ class Connector:
     """A driver of ``%s`` that cannot carry a ``%s`` of the text."""
 
 
-class StandardSqlTemplateBuilder(SqlTemplateBuilder[Standard]):
-    pass
-
-
-class StandardSqlQueriesUnit(SqlQueriesUnit[Standard]):
-    sql = Slot(StandardSqlTemplateBuilder)
-
-
-class NumberedSqlTemplateBuilder(SqlTemplateBuilder[Numbered]):
-    @t.override
-    def _get_placeholder(self, number: int) -> str:
-        return f"${number}"
-
-
-class NumberedSqlQueriesUnit(SqlQueriesUnit[Numbered]):
-    sql = Slot(NumberedSqlTemplateBuilder)
-
-
-class PsycopgSqlTemplateBuilder(SqlTemplateBuilder[Psycopg]):
-    @t.override
-    def _get_placeholder(self, number: int) -> str:
-        return "%s"
+class PsycopgTemplate[RowType = tuple[t.Any, ...]](BaseSqlTemplate[Psycopg, RowType]):
+    FORBIDDEN = (*BaseSqlTemplate.FORBIDDEN, "%")
 
     @t.override
-    def _escape_literal(self, text: str) -> str:
-        return text.replace("%", "%%")
-
-
-class PsycopgSqlQueriesUnit(SqlQueriesUnit[Psycopg]):
-    sql = Slot(PsycopgSqlTemplateBuilder)
-
-
-class ConnectorSqlTemplateBuilder(SqlTemplateBuilder[Connector]):
-    @t.override
-    def _get_placeholder(self, number: int) -> str:
+    def _get_placeholder(self) -> str:
         return "%s"
 
     @t.override
     def _quote_name(self, name: str) -> str:
-        return "`" + name.replace("`", "``") + "`"
+        return '"' + name.replace('"', '""').replace("%", "%%") + '"'
+
+
+class ConnectorTemplate[RowType = tuple[t.Any, ...]](
+    BaseSqlTemplate[Connector, RowType]
+):
+    FORBIDDEN = (*BaseSqlTemplate.FORBIDDEN, "#", "%")
 
     @t.override
-    def _escape_literal(self, text: str) -> str:
-        if "%s" in text:
-            raise ValueError("a %s of the text, read as a placeholder")
-        return text
+    def _get_placeholder(self) -> str:
+        return "%s"
+
+    @t.override
+    def _quote_name(self, name: str) -> str:
+        if "%s" in name:
+            raise SqlStatementError.for_statement("a placeholder in a name", self)
+        return "`" + name.replace("`", "``") + "`"
 
 
-class ConnectorSqlQueriesUnit(SqlQueriesUnit[Connector]):
-    sql = Slot(ConnectorSqlTemplateBuilder)
+class PsycopgSqlQueriesUnit(BaseSqlQueriesUnit[Psycopg]):
+    @t.override
+    def create_template(self, text: t.LiteralString) -> PsycopgTemplate[t.Any]:
+        return PsycopgTemplate(text)
+
+
+class ConnectorSqlQueriesUnit(BaseSqlQueriesUnit[Connector]):
+    @t.override
+    def create_template(self, text: t.LiteralString) -> ConnectorTemplate[t.Any]:
+        return ConnectorTemplate(text)
 
 
 class DialectsProject(Project):
-    settings = Slot(SqlSettingsUnit)
-    standard = Slot(StandardSqlQueriesUnit)
-    replica = Slot(StandardSqlQueriesUnit)
-    numbered = Slot(NumberedSqlQueriesUnit)
+    sqlite = Slot(SqliteQueriesUnit)
     psycopg = Slot(PsycopgSqlQueriesUnit)
     connector = Slot(ConnectorSqlQueriesUnit)
+    replica = Slot(ConnectorSqlQueriesUnit)
+    # a backend that forgot its hook
+    bare = Slot(BaseSqlQueriesUnit)

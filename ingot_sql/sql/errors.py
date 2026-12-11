@@ -13,7 +13,10 @@ __all__ = (
 
 import typing as t
 
-from .data import Sql, Statement
+from .data import Statement
+
+if t.TYPE_CHECKING:
+    from .template import BaseSqlTemplate
 
 
 class SqlError(Exception):
@@ -26,25 +29,27 @@ class SqlError(Exception):
 
 class SqlStatementError(SqlError):
     """
-    A statement unfit, found before the driver. A bug of its code. A builder
-    refuses a template: its placeholders not matching its values, a quote not
-    closed, a placeholder of its author. A runner refuses a statement run
-    while rows are read, or rows read after their block.
+    A statement unfit, found before the driver. A bug of its code. A
+    :class:`~ingot_sql.sql.BaseSqlTemplate` refuses a template when made, and params not
+    matching its placeholders or a name when it builds. A runner refuses a
+    statement run while rows are read, or rows read after their block.
     """
 
-    args: tuple[str, Sql[t.Any] | Statement[t.Any, t.Any]]
+    args: "tuple[str, BaseSqlTemplate[t.Any, t.Any] | Statement[t.Any, t.Any]]"
 
     @classmethod
     def for_statement(
-        cls, message: str, sql: Sql[t.Any] | Statement[t.Any, t.Any]
+        cls,
+        message: str,
+        sql: "BaseSqlTemplate[t.Any, t.Any] | Statement[t.Any, t.Any]",
     ) -> t.Self:
         return cls(message, sql)
 
     @property
-    def sql(self) -> Sql[t.Any] | Statement[t.Any, t.Any]:
+    def sql(self) -> "BaseSqlTemplate[t.Any, t.Any] | Statement[t.Any, t.Any]":
         """
-        What was refused: the whole template given to a builder, or the
-        statement given to a runner. Neither shows its values.
+        What was refused: the template, or the statement given to a runner.
+        Neither shows values.
         """
         return self.args[1]
 
