@@ -18,13 +18,18 @@ A library (ADR 0003), Python >= 3.14, part of the
 - `project.py`: `SqlProject`, with `SqlSettingsUnit` and the configs
   `SQL_*` (`settings.py`), `SqlLoggingUnit` (`logging.py`, the logger
   `ingot_sql`) and `SqlUnit` (`sql/`).
-- `sql/`: `SqlUnit`; `data.py`, `SqlName`, `SqlValue` and `Statement`;
+- `sql/`: `SqlUnit`; `data.py`, `BaseSqlName`, `SqlName`, `SqlValue` and
+  `Statement`;
   `template.py`, `BaseSqlTemplate`, the base of the template of a backend, which reads no
   SQL; `errors.py`; `databases/`, `SqlDatabasesUnit` (the slot `default`
   abstract), `BaseSqlDatabase` (`base.py`, a component and a unit of
   `queries`, its pool, its final flow and the hooks of a backend),
   `BaseSqlRunner` and `SqlTransaction` (`runners.py`), which take a
   `Statement` of the dialect.
+- `sql/schema/`: `SqlSchemaUnit`, the slot `sql.schema`, of the spaces;
+  `columns.py`, `SqlColumn` and `BoundSqlColumn`; `foreign_keys.py`,
+  `SqlForeignKey` and `sql_foreign_key`; `tables.py`, `SqlTable` and
+  `SqlShardedTable`; `spaces.py`, `SqlSpace`.
 - `sql/queries/`: `BaseSqlQueriesUnit`, `create_template(text)`, the backend's.
   A database holds them, `db.queries`.
 - `contrib/aiosqlite/`: SQLite under the extra `aiosqlite`, the same set a
@@ -133,5 +138,6 @@ ships contract tests that its consumers run (ADR 0005); design principles in
 ADR 0006. The settings it extends are documented in `ingots`:
 `docs/defaults/settings.md` and `docs/defaults/addon.md`.
 The design of the databases is `docs/design/sql-databases/` of the meta
-repository; of the statements of a dialect and their templates, the builders and
-the tables to come among them, `docs/design/sql-layer/`.
+repository; of the statements of a dialect and their templates, the builders to
+come among them, `docs/design/sql-layer/`; of the schema,
+`docs/design/sql-schema/`.

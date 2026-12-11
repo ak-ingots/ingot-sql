@@ -15,9 +15,9 @@ the core, on aiosqlite; MySQL and PostgreSQL in addons of their own. An
 addon of [Ingots](https://github.com/ak-ingots/ingots).
 
 **Status:** pre-alpha. The databases, their transactions and errors, the
-templates of statements, SQLite and the contract of a backend. Next, the
-builders of the typical statements, an insert, an upsert, a table created,
-and the tables they need.
+templates of statements, the schema of the names of tables and columns,
+SQLite and the contract of a backend. Next, the builders of the typical
+statements, an insert, an upsert, a table created.
 
 ## For Consumers
 
@@ -139,12 +139,13 @@ statement.values  # (18,)
 
 - `{}` takes one param, in order. A value, of `SqlValue` (`str`, `int`,
   `float`, `bytes`, `None`: a date or a `UUID` is given as one), is bound by the
-  driver, never put into the text. An `SqlName` is a name of a table or a
-  column, put into the text, quoted by the dialect. A `Statement` of the same
-  dialect is a fragment: its text between two spaces, its values in their
+  driver, never put into the text. A `BaseSqlName` is a name of a table or a
+  column, put into the text, quoted by the dialect: a table or a column of
+  the [schema](#name-tables-and-columns), or an `SqlName` made by hand. A
+  `Statement` of the same dialect is a fragment: its text between two spaces, its values in their
   place.
 - **The text of a template is code of its author alone.** Give the data of
-  outside as params, the names as `SqlName`, never by an f-string or a
+  outside as params, the names from your own code, never by an f-string or a
   concatenation: the check below catches slips, not those, and mypy takes any
   `str` for a `LiteralString`. Test each new template on a real database.
 - `BaseSqlTemplate` reads no SQL, so it refuses what could change the place of a
@@ -216,6 +217,136 @@ class AppQueriesUnit(SqliteQueriesUnit):
 class AppDatabase(DefaultSqliteDatabase):
     queries = Slot(AppQueriesUnit)
 ```
+
+### Name tables and columns
+
+The schema holds the names of tables and columns in one place, typed, so that
+an application can rename them. It is no more than that: no types, defaults,
+indexes nor constraints, which belong to the migrations, and nothing checks
+that the database has what it says.
+
+An addon declares its tables, makes a space of them, and gives the space a
+slot of its schema unit:
+
+```python
+import typing as t
+
+from ingot_sql.contrib.aiosqlite import SqliteStatement, SqliteTemplate
+from ingot_sql.project import SqlProject
+from ingot_sql.sql import SqlUnit
+from ingot_sql.sql.schema import (
+    BoundSqlColumn,
+    SqlColumn,
+    SqlForeignKey,
+    SqlSchemaUnit,
+    SqlShardedTable,
+    SqlSpace,
+    SqlTable,
+    sql_foreign_key,
+)
+from ingots.puer import Slot
+
+
+class AuthProfilesTable(SqlTable):
+    tbl_name = "auth_profiles"
+    uid = SqlColumn("uid")
+    name = SqlColumn("name")
+
+    @t.override
+    def get_pk(self) -> tuple[BoundSqlColumn, ...]:
+        return (self.uid,)
+
+
+class AuthSessionsTable(SqlTable):
+    tbl_name = "auth_sessions"
+    uid = SqlColumn("uid")
+    profile_uid = SqlColumn("profile_uid")
+
+    @t.override
+    def get_pk(self) -> tuple[BoundSqlColumn, ...]:
+        return (self.uid,)
+
+    @sql_foreign_key
+    def fk_profile(self) -> SqlForeignKey[AuthProfilesTable]:
+        return SqlForeignKey(AuthProfilesTable, self.profile_uid)
+
+
+class AuthSpace(SqlSpace):
+    profiles = AuthProfilesTable()
+    sessions = AuthSessionsTable()
+
+
+class AuthSqlSchemaUnit(SqlSchemaUnit):
+    auth = Slot(AuthSpace)
+
+
+class AuthSqlUnit(SqlUnit):
+    schema = Slot(AuthSqlSchemaUnit)
+
+
+class AuthProject(SqlProject):
+    sql = Slot(AuthSqlUnit)
+
+
+FIND_NAME = SqliteTemplate("SELECT {} FROM {} WHERE {} = {}")
+
+
+def find_name(project: AuthProject, uid: str) -> SqliteStatement:
+    profiles = project.sql.schema.auth.profiles
+    return FIND_NAME.build(profiles.name, profiles, profiles.uid, uid)
+```
+
+- A table and a column on it are names of a statement. A column read on the
+  class, `AuthProfilesTable.uid`, is its declaration, no name: mypy refuses
+  it. A table has `list_columns()`, in the order declared; the attributes
+  starting with `tbl_` are the table's, so no column takes one.
+- The key is `get_pk()`, a tuple of columns, one or several, empty by
+  default.
+- A reference is a method marked `@sql_foreign_key`, giving
+  `SqlForeignKey[T]`: the class of the table referred to, its own too, and
+  the columns referring to its key. A method relating two tables takes
+  `SqlForeignKey[T]` and `T`, and mypy refuses a reference to another table.
+- A space is the tables of one addon, closed: a reference of one of them is
+  to one of them, by its whole key, `TypeError` when the class is made
+  otherwise. Columns naming a table of another space make no reference.
+
+Many tables of one shape, a month of a log each, are one `SqlShardedTable`,
+declared as any table and held by its space:
+
+```python
+class AuthActivitiesTable(SqlShardedTable):
+    tbl_name = "auth_activities"
+    uid = SqlColumn("uid")
+    who = SqlColumn("who")
+```
+
+`get_shard("202612")` gives the table `auth_activities_202612`, of the same
+class, with its columns; keep it through a query, since the columns of two
+shards are not equal. The table of the space is of no shard and is no name:
+its `get_name` raises `SqlStatementError`, at run time, mypy taking it. Which
+shards there are, and which one a key goes to, is of the storage.
+
+An application renames and extends by inheritance, and merges the schemas of
+its addons, here with a `ShopSqlSchemaUnit` of another; the queries of the
+addons follow:
+
+```python
+class AppProfilesTable(AuthProfilesTable):
+    tbl_name = "users"
+    name = SqlColumn("login")
+    locale = SqlColumn("locale")
+
+
+class AppAuthSpace(AuthSpace):
+    profiles = AppProfilesTable()
+
+
+class AppSqlSchemaUnit(AuthSqlSchemaUnit, ShopSqlSchemaUnit):
+    auth = Slot(AppAuthSpace)
+```
+
+`AppSqlSchemaUnit` goes into the slot `schema` of the SQL unit of the
+application, which goes into `sql` of its project.
 
 ### Read the rows
 

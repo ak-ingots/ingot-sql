@@ -1,0 +1,1 @@
+**Breaking:** `SqlName` was a dataclass; it lost its public `name`, its equality and its hash by value, and is read by `get_name()`. `SqlStatementError.sql` may be a `SqlTable`, made by `SqlStatementError.for_table`.

@@ -4,7 +4,7 @@ __all__ = ("BaseSqlTemplate",)
 
 import typing as t
 
-from .data import SqlName, SqlValue, Statement
+from .data import BaseSqlName, SqlValue, Statement
 from .errors import SqlStatementError
 
 
@@ -24,11 +24,11 @@ class BaseSqlTemplate[DialectType, RowType = tuple[t.Any, ...]]:
     It reads no SQL, so it refuses, when made, what could change the place of
     a placeholder or add one of the driver, :attr:`FORBIDDEN`, a brace
     outside ``{}`` and a digit right after one: literals, quoted names,
-    comments. A literal is a value, a name an :class:`SqlName`.
+    comments. A literal is a value, a name a :class:`BaseSqlName`.
 
     The text of a template is code of its author alone: give it from your own
     code, never from an f-string, the data of outside as params, names as
-    ``SqlName``. The check catches slips, not an f-string: mypy takes any
+    ``BaseSqlName``. The check catches slips, not an f-string: mypy takes any
     ``str`` for a ``LiteralString``, pyright refuses one. Test each new
     template on a real database. The type of a row is a promise of the author
     too: the driver gives the types it gives.
@@ -59,17 +59,18 @@ class BaseSqlTemplate[DialectType, RowType = tuple[t.Any, ...]]:
 
     @t.final
     def build(
-        self, *params: "SqlValue | SqlName | Statement[DialectType, t.Any]"
+        self, *params: "SqlValue | BaseSqlName | Statement[DialectType, t.Any]"
     ) -> Statement[DialectType, RowType]:
         """
         The statement of the template, a param for each ``{}``, in order: a
-        value, bound by the driver; an :class:`SqlName`, put into the text,
+        value, bound by the driver; a :class:`BaseSqlName`, put into the text,
         quoted; a statement of the dialect, a fragment, its text between two
         spaces, its values in their place. The type of a value is not checked:
         the driver refuses what it cannot bind.
 
         :raises SqlStatementError: the params do not match the placeholders in
-            number, or a name holds what the driver cannot carry.
+            number, a name holds what the driver cannot carry, or a table is of
+            no shard.
         """
         if len(params) != len(self._parts) - 1:
             raise SqlStatementError.for_statement(
@@ -82,13 +83,14 @@ class BaseSqlTemplate[DialectType, RowType = tuple[t.Any, ...]]:
                 # the placeholders of the drivers are positional: no renumbering
                 text.append(f" {param.text} ")
                 values.extend(param.values)
-            elif isinstance(param, SqlName):
+            elif isinstance(param, BaseSqlName):
+                name = param.get_name()
                 # no identifier of a server holds one: told here, not by it
-                if "\0" in param.name:
+                if "\0" in name:
                     raise SqlStatementError.for_statement(
                         "a NUL character in a name", self
                     )
-                text.append(self._quote_name(param.name))
+                text.append(self._quote_name(name))
             else:
                 text.append(self._get_placeholder())
                 values.append(param)

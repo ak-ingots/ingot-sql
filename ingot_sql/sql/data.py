@@ -1,24 +1,39 @@
 """
-The data of the statements: :class:`SqlName`, a name put into a template,
-:data:`SqlValue`, what a statement may be given, and :class:`Statement`, what
-the runners take.
+The data of the statements: :class:`BaseSqlName`, a name put into a
+template, :class:`SqlName`, one made by hand, :data:`SqlValue`, what a
+statement may be given, and :class:`Statement`, what the runners take.
 """
 
-__all__ = ("SqlName", "SqlValue", "Statement")
+__all__ = ("BaseSqlName", "SqlName", "SqlValue", "Statement")
 
 import dataclasses
 import typing as t
 
 
-@dataclasses.dataclass(frozen=True)
-class SqlName:
+class BaseSqlName:
     """
     A name of a table or a column, a param of
     :meth:`~ingot_sql.sql.BaseSqlTemplate.build` put into the text, quoted by
     the dialect.
     """
 
-    name: str
+    def get_name(self) -> str:
+        """The name as it is, not quoted."""
+        raise NotImplementedError(f"{type(self).__qualname__}.get_name")
+
+
+class SqlName(BaseSqlName):
+    """
+    A name as it is: given by hand, or, as a
+    :class:`~ingot_sql.sql.schema.BoundSqlColumn`, by the schema.
+    """
+
+    def __init__(self, name: str) -> None:
+        self._name = name
+
+    @t.override
+    def get_name(self) -> str:
+        return self._name
 
 
 # what every driver binds: a date, a ``UUID``, a ``Decimal`` goes as one of these

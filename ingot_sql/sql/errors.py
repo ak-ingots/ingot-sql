@@ -16,6 +16,7 @@ import typing as t
 from .data import Statement
 
 if t.TYPE_CHECKING:
+    from .schema import SqlTable
     from .template import BaseSqlTemplate
 
 
@@ -32,10 +33,14 @@ class SqlStatementError(SqlError):
     A statement unfit, found before the driver. A bug of its code. A
     :class:`~ingot_sql.sql.BaseSqlTemplate` refuses a template when made, and params not
     matching its placeholders or a name when it builds. A runner refuses a
-    statement run while rows are read, or rows read after their block.
+    statement run while rows are read, or rows read after their block. A
+    :class:`~ingot_sql.sql.schema.SqlShardedTable` of no shard refuses to give
+    its name.
     """
 
-    args: "tuple[str, BaseSqlTemplate[t.Any, t.Any] | Statement[t.Any, t.Any]]"
+    args: (
+        "tuple[str, BaseSqlTemplate[t.Any, t.Any] | Statement[t.Any, t.Any] | SqlTable]"
+    )
 
     @classmethod
     def for_statement(
@@ -45,11 +50,17 @@ class SqlStatementError(SqlError):
     ) -> t.Self:
         return cls(message, sql)
 
+    @classmethod
+    def for_table(cls, message: str, table: "SqlTable") -> t.Self:
+        return cls(message, table)
+
     @property
-    def sql(self) -> "BaseSqlTemplate[t.Any, t.Any] | Statement[t.Any, t.Any]":
+    def sql(
+        self,
+    ) -> "BaseSqlTemplate[t.Any, t.Any] | Statement[t.Any, t.Any] | SqlTable":
         """
-        What was refused: the template, or the statement given to a runner.
-        Neither shows values.
+        What was refused: the template, the statement given to a runner, or
+        the table. None shows values.
         """
         return self.args[1]
 
