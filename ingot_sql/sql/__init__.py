@@ -4,6 +4,7 @@ statements and the errors, written once for any backend.
 """
 
 __all__ = (
+    "BaseSqlName",
     "BaseSqlTemplate",
     "SqlDatabaseError",
     "SqlError",
@@ -18,7 +19,7 @@ __all__ = (
 
 from ingots.puer import Slot, Unit
 
-from .data import SqlName, SqlValue, Statement
+from .data import BaseSqlName, SqlName, SqlValue, Statement
 from .databases import SqlDatabasesUnit
 from .errors import (
     SqlDatabaseError,
@@ -27,13 +28,16 @@ from .errors import (
     SqlStatementError,
     SqlTransientError,
 )
+from .schema import SqlSchemaUnit
 from .template import BaseSqlTemplate
 
 
 class SqlUnit(Unit):
     """
     SQL in the project: :attr:`databases`, a backend's in a subclass, as
-    ``SqliteSqlUnit`` of ``ingot_sql.contrib.aiosqlite``.
+    ``SqliteSqlUnit`` of ``ingot_sql.contrib.aiosqlite``; :attr:`schema`,
+    the names of their tables and columns.
     """
 
     databases = Slot(SqlDatabasesUnit)
+    schema = Slot(SqlSchemaUnit)

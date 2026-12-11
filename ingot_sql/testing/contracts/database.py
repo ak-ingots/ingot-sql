@@ -15,12 +15,12 @@ from ingot_sql.sql import (
     BaseSqlTemplate,
     SqlDatabaseError,
     SqlIntegrityError,
-    SqlName,
     SqlStatementError,
     SqlTransientError,
     Statement,
 )
 from ingot_sql.sql.databases import BaseSqlDatabase, SqlTransaction
+from ingot_sql.sql.schema import SqlColumn, SqlTable
 
 from .base import BaseSqlContract
 
@@ -29,6 +29,11 @@ ROWS: t.Final = 250  # more than a batch of a driver, a hundred or so
 
 class Failure(Exception):
     pass
+
+
+class ContractTable(SqlTable):
+    tbl_name = "ingot_sql_contract"
+    name = SqlColumn("name")
 
 
 class SqlDatabaseContract(BaseSqlContract):
@@ -149,9 +154,9 @@ class SqlDatabaseContract(BaseSqlContract):
             self.assertEqual(await tx.fetch_one(query), values)
 
     async def test_the_names_are_quoted_by_the_dialect(self) -> None:
-        table, name = SqlName("ingot_sql_contract"), SqlName("name")
+        table = ContractTable()
         query = self.db.queries.create_template("SELECT {} FROM {} ORDER BY {}").build(
-            name, table, name
+            table.name, table, table.name
         )
         async with self.db.transaction() as tx:
             await self._insert(tx, "al", 30)
