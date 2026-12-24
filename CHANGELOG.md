@@ -5,6 +5,14 @@ ingot-sql is rewritten from scratch starting with 0.7.0; versions up to
 
 <!-- towncrier release notes start -->
 
+## [0.14.0] - 2026-12-24
+### Added
+- Added the schema, `ingot_sql.sql.schema`: the names of tables and columns declared once, `SqlTable` with its columns, its key `get_pk()` and its references `SqlForeignKey`, a `SqlSpace` of them per addon in a `SqlSchemaUnit`, the slot `sql.schema`, which an application merges, renames and extends. Many tables of one shape are one `SqlShardedTable`, a shard taken by `get_shard(key)`. A template takes any `BaseSqlName`.
+
+### Changed
+- **Breaking:** `SqlName` was a dataclass; it lost its public `name`, its equality and its hash by value, and is read by `get_name()`. `SqlStatementError.sql` may be a `SqlTable`, made by `SqlStatementError.for_table`.
+- On ingots 0.40.
+
 ## [0.13.0] - 2026-12-11
 ### Changed
 - **Breaking:** `Sql` is `BaseSqlTemplate`, the base of the template of a backend, `SqliteTemplate` for SQLite: `SqliteTemplate("age >= {}")` holds a text alone, and `build(*params)` gives a `Statement`, in place of `Sql(text, *values)` and `db.queries.sql.build(sql)`. A param is a value of the new `SqlValue`, `str`, `int`, `float`, `bytes` or `None` (a date, a `UUID` or a `Decimal` is converted by the caller), a `SqlName` or a `Statement` of the same dialect, a fragment. `db.queries.create_template(text)` is the `BaseSqlTemplate` of the backend of a database, for code of any dialect. A template reads no SQL and is refused when made if it holds `'`, `"`, a backtick, `$`, `--`, `/*`, NUL, a brace outside `{}` or a digit right after `{}`, SQLite also `[`, `?`, `:`, `@`, `#`: literals are values now, and `{{` and `}}` are gone; a NUL in a `SqlName` is refused. `SqlQueriesUnit` is `BaseSqlQueriesUnit`, only a frame for the units of the backends, and `SqliteSqlQueriesUnit` is `SqliteQueriesUnit`; a backend overrides `create_template` of its queries unit, and `_get_placeholder` and `_quote_name` of its `BaseSqlTemplate`. `SqlDatabaseContract` builds by `db.queries.create_template(text)` and no longer checks literals and comments.
