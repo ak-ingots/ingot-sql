@@ -235,7 +235,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "aiosqlite", marker = "extra == 'aiosqlite'", specifier = ">=0.22.1,<0.23" },
-    { name = "ingots", specifier = ">=0.39.0,<0.40" },
+    { name = "ingots", specifier = ">=0.40.0,<0.41" },
 ]
 provides-extras = ["aiosqlite"]
 
@@ -254,11 +254,11 @@ dev = [
 
 [[package]]
 name = "ingots"
-version = "0.39.0"
+version = "0.40.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/bb/1f/21dc22c3c2329deafd2203cd13541c8d5ba881272cf2fd56ebe1bbe6f90b/ingots-0.39.0.tar.gz", hash = "sha256:425ee9a1a0a5a8e0ea19b0760574c68efe5bf4ee37eb200cdbdc186bf7818b46", size = 73130, upload-time = "2026-12-04T23:11:06.949Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/0d/17/e401e026b594d78e4b0a19a9ae56c735437d71bfa72fc185043749c999ba/ingots-0.40.0.tar.gz", hash = "sha256:39cd6fc09eecd5869708acbfb89bac0c2e0f255f64659d1b107fdd3e0942beb4", size = 81703, upload-time = "2026-12-24T22:19:13.391Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/24/fd/9721c76bd542a05c20e16b504237ee9e90465d532eb6ba02bde678a23788/ingots-0.39.0-py3-none-any.whl", hash = "sha256:f30b3ae2129a435b0a78b2ca6c93c2da4ae0151a8e2633d39e4617ed6b9b363e", size = 103245, upload-time = "2026-12-04T23:11:05.738Z" },
+    { url = "https://files.pythonhosted.org/packages/49/12/228271632b969d9802c132ff28b9b93869a877c51d8978cb408527663261/ingots-0.40.0-py3-none-any.whl", hash = "sha256:0d65d34af5f1aa0499f519f11eb69002a8560b8a59397e94ec3467e336e23713", size = 124425, upload-time = "2026-12-24T22:19:12.231Z" },
 ]
 
 [[package]]

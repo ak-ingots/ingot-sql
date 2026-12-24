@@ -21,7 +21,7 @@ classifiers = [
     "Topic :: Database",
     "Typing :: Typed",
 ]
-dependencies = ["ingots>=0.39.0,<0.40"]
+dependencies = ["ingots>=0.40.0,<0.41"]
 
 [project.urls]
 repository = "https://github.com/ak-ingots/ingot-sql"
