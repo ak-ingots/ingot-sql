@@ -5,6 +5,13 @@ ingot-sql is rewritten from scratch starting with 0.7.0; versions up to
 
 <!-- towncrier release notes start -->
 
+## [0.15.0] - 2026-12-25
+### Added
+- Added the bootstrap `ingot-sql/project`, a project over SQL on SQLite: its settings, logging and SQL units, the project, an entry point and a test, flat or as a package.
+
+### Changed
+- On ingots 0.41.
+
 ## [0.14.0] - 2026-12-24
 ### Added
 - Added the schema, `ingot_sql.sql.schema`: the names of tables and columns declared once, `SqlTable` with its columns, its key `get_pk()` and its references `SqlForeignKey`, a `SqlSpace` of them per addon in a `SqlSchemaUnit`, the slot `sql.schema`, which an application merges, renames and extends. Many tables of one shape are one `SqlShardedTable`, a shard taken by `get_shard(key)`. A template takes any `BaseSqlName`.
