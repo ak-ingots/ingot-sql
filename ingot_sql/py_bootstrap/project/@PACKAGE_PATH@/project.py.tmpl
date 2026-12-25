@@ -1,0 +1,22 @@
+"""The project: what an application starts, or inherits from."""
+
+__all__ = ("@CLASS_NAME@Project",)
+
+from ingot_sql.contrib.aiosqlite import SqliteProject
+from ingots.puer import Slot
+
+from @UNITS_IMPORT@logging import @CLASS_NAME@LoggingUnit
+from @UNITS_IMPORT@settings import @CLASS_NAME@SettingsUnit
+from @UNITS_IMPORT@sql import @CLASS_NAME@SqlUnit
+
+
+class @CLASS_NAME@Project(SqliteProject):
+    """
+    The project of the addon on SQLite with the settings, the logging and the
+    SQL units of its own.
+    """
+
+    @ENV_CONFIGS_PREFIX@
+    settings = Slot(@CLASS_NAME@SettingsUnit)
+    logging = Slot(@CLASS_NAME@LoggingUnit)
+    sql = Slot(@CLASS_NAME@SqlUnit)

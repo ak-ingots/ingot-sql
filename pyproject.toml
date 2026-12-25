@@ -21,7 +21,7 @@ classifiers = [
     "Topic :: Database",
     "Typing :: Typed",
 ]
-dependencies = ["ingots>=0.40.0,<0.41"]
+dependencies = ["ingots>=0.41.0,<0.42"]
 
 [project.urls]
 repository = "https://github.com/ak-ingots/ingot-sql"
@@ -33,6 +33,9 @@ ecosystem = "https://github.com/ak-ingots/ingots-libs"
 aiosqlite = [
     "aiosqlite>=0.22.1,<0.23",
 ]
+
+[project.entry-points.py_bootstrap]
+ingot-sql = "ingot_sql.py_bootstrap"
 
 [build-system]
 requires = ["uv_build>=0.13.5,<0.14"]
@@ -57,6 +60,7 @@ dev = [
     "flake8-pyproject",
     "isort",
     "mypy",
+    "ak-py-bootstrap>=0.14.0,<0.15",
 ]
 changelog = ["towncrier"]
 

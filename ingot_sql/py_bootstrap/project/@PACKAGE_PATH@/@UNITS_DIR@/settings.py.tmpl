@@ -1,0 +1,24 @@
+"""
+The settings of the project: its configs and the settings unit of SQLite
+with them.
+"""
+
+__all__ = ("@CLASS_NAME@Configs", "@CLASS_NAME@SettingsUnit")
+
+import logging
+
+from ingot_sql.contrib.aiosqlite import SqliteConfigs, SqliteSettingsUnit
+from ingots.defaults.settings.configs import LogLevelConfig
+from ingots.puer import Slot
+
+
+class @CLASS_NAME@Configs(SqliteConfigs):
+    """The configs of SQLite and of the project."""
+
+    @LEVEL_CONFIG@ = LogLevelConfig(logging.INFO)
+
+
+class @CLASS_NAME@SettingsUnit(SqliteSettingsUnit):
+    """The settings unit, with :class:`@CLASS_NAME@Configs`."""
+
+    configs = Slot(@CLASS_NAME@Configs)

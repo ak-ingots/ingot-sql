@@ -39,6 +39,11 @@ A library (ADR 0003), Python >= 3.14, part of the
   `SqliteStatement`, `SqliteTemplate`, `SqliteQueriesUnit`.
 - `testing/contracts/`: `SqlDatabaseContract`, run by `tests/contrib/test_aiosqlite.py`
   on a file; `tests/test_readme.py` runs the README for consumers.
+- `py_bootstrap/`, the domain `ingot-sql` of `bootstrap`: `project/`
+  (`ingot-sql/project`, including `ingots/project` and owning its files that
+  differ: `project.py`, `settings.py`, `logging.py`, `sql.py`), its templates
+  and the test in `tests/`; the `Params` are those of `ingots.py_bootstrap`;
+  the templates are plain, and no tool of the checks reads them (`*.tmpl`).
 - `python -m ingot_sql` runs the addon on its own (prefix `INGOT`).
 
 ## Commands

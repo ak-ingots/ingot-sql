@@ -426,6 +426,27 @@ Set as environment variables with the prefix of the project
 | `SQLITE_DEFAULT_TIMEOUT` | `5.0` | the seconds to wait for a lock held by another connection |
 | `SQLITE_DEFAULT_POOL_SIZE` | `1` | the connections of the pool; one for a database in memory |
 
+### Bootstraps
+
+The addon ships the bootstrap of a project over SQL, of the domain `ingot-sql`
+of [ak-py-bootstrap](https://ak-py-bootstrap.readthedocs.io/en/stable/); the
+tool needs `ingot-sql` next to it:
+
+```sh
+uvx --from ak-py-bootstrap --with "ingot-sql[aiosqlite]" bootstrap describe ingot-sql/project
+```
+
+`ingot-sql/project` writes the project of an application on SQLite, over
+`ingots/project` (which it includes, with its `--name` and `--parent`): the
+settings, logging and SQL units over those of the addon, the schema with no
+space yet, an entry point and a test. With no name it is a flat application;
+with one, a package:
+
+```sh
+uvx --from ak-py-bootstrap --with "ingot-sql[aiosqlite]" bootstrap build ingot-sql/project \
+    --name demo-shop --parent shop
+```
+
 ## Development
 
 Requires [uv](https://docs.astral.sh/uv/) and `make`; uv fetches the
