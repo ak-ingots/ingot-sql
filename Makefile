@@ -8,6 +8,10 @@ SRC := ingot_sql tests
 PYTHONS ?= 3.14 3.15
 EXTRAS ?= aiosqlite
 
+# What the tests of the bootstraps import, beside the wheel: the same range as
+# the dev group of pyproject.toml.
+TEST_DEPS ?= ak-py-bootstrap>=0.14.0,<0.15
+
 AGAINST ?= origin/main
 
 
@@ -47,7 +51,7 @@ installed-test:
 		tmp=$$(mktemp -d); \
 		trap 'rm -rf "$$tmp"' EXIT; \
 		uv venv --quiet --python $$py "$$tmp/venv"; \
-		uv pip install --quiet --python "$$tmp/venv/bin/python" "$(WHEEL)[$(EXTRAS)]"; \
+		uv pip install --quiet --python "$$tmp/venv/bin/python" "$(WHEEL)[$(EXTRAS)]" "$(TEST_DEPS)"; \
 		cp -r tests README.md "$$tmp/"; \
 		(cd "$$tmp" && INGOT_SQL_WHEEL_TEST=1 venv/bin/python -m unittest discover -s tests -t .); \
 		rm -rf "$$tmp"; \

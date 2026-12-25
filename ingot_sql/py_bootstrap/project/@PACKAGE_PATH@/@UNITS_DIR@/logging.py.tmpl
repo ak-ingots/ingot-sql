@@ -1,0 +1,31 @@
+"""The logging of the project: the unit of the addon with its loggers."""
+
+__all__ = ("@CLASS_NAME@LoggingUnit",)
+
+import typing as t
+
+from ingot_sql.logging import SqlLoggingUnit
+
+if t.TYPE_CHECKING:
+    from @UP_IMPORT@project import @CLASS_NAME@Project
+
+
+class @CLASS_NAME@LoggingUnit(SqlLoggingUnit):
+    """
+    The logging unit, with the logger of the project at
+    ``@LEVEL_CONFIG@``.
+    """
+
+    project: "@CLASS_NAME@Project"
+
+    @@t.override
+    def build_loggers(self) -> dict[str, dict[str, t.Any]]:
+        configs = self.project.settings.configs
+        loggers = super().build_loggers()
+        for name in @LOGGER_NAMES@:
+            loggers[name] = {
+                "level": configs.@LEVEL_CONFIG@,
+                "handlers": ["default"],
+                "propagate": False,
+            }
+        return loggers

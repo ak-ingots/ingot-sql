@@ -22,6 +22,15 @@ wheels = [
 ]
 
 [[package]]
+name = "ak-py-bootstrap"
+version = "0.14.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/15/b7/824fc60e62354af9960ded362fbf431378ae86df546a90639bae591a29a5/ak_py_bootstrap-0.14.0.tar.gz", hash = "sha256:050e7ac4c56aa0ffd6e1fb9b22f3580b8502e2d9774f82e4a2bd57b3420f50df", size = 46006, upload-time = "2026-12-25T11:29:35.776Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e2/2c/478d0c9548e98a54bcca3cc8b89e76478e357413de9063ff3c4f51a885b0/ak_py_bootstrap-0.14.0-py3-none-any.whl", hash = "sha256:d7c180f84c0d7dde9eb4298dcb0325552a82d19c5f440037c1d85a4102c10fd0", size = 56596, upload-time = "2026-12-25T11:29:34.632Z" },
+]
+
+[[package]]
 name = "ast-serialize"
 version = "0.13.1"
 source = { registry = "https://pypi.org/simple" }
@@ -223,6 +232,7 @@ changelog = [
 ]
 dev = [
     { name = "aiosqlite" },
+    { name = "ak-py-bootstrap" },
     { name = "black" },
     { name = "coverage" },
     { name = "flake8" },
@@ -235,7 +245,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "aiosqlite", marker = "extra == 'aiosqlite'", specifier = ">=0.22.1,<0.23" },
-    { name = "ingots", specifier = ">=0.40.0,<0.41" },
+    { name = "ingots", specifier = ">=0.41.0,<0.42" },
 ]
 provides-extras = ["aiosqlite"]
 
@@ -243,6 +253,7 @@ provides-extras = ["aiosqlite"]
 changelog = [{ name = "towncrier" }]
 dev = [
     { name = "aiosqlite", specifier = ">=0.22.1,<0.23" },
+    { name = "ak-py-bootstrap", specifier = ">=0.14.0,<0.15" },
     { name = "black" },
     { name = "coverage" },
     { name = "flake8" },
@@ -254,11 +265,11 @@ dev = [
 
 [[package]]
 name = "ingots"
-version = "0.40.0"
+version = "0.41.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/0d/17/e401e026b594d78e4b0a19a9ae56c735437d71bfa72fc185043749c999ba/ingots-0.40.0.tar.gz", hash = "sha256:39cd6fc09eecd5869708acbfb89bac0c2e0f255f64659d1b107fdd3e0942beb4", size = 81703, upload-time = "2026-12-24T22:19:13.391Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/40/e0/510ba323aee946bfa123a25ea607581b40e3f8b2ede47838c7c1d79a5306/ingots-0.41.0.tar.gz", hash = "sha256:60ca2f0dafde5542d0b1af9fcffc8366af760aaa62c26493b66cf5cab5bb51bb", size = 81740, upload-time = "2026-12-25T13:44:51.51Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/49/12/228271632b969d9802c132ff28b9b93869a877c51d8978cb408527663261/ingots-0.40.0-py3-none-any.whl", hash = "sha256:0d65d34af5f1aa0499f519f11eb69002a8560b8a59397e94ec3467e336e23713", size = 124425, upload-time = "2026-12-24T22:19:12.231Z" },
+    { url = "https://files.pythonhosted.org/packages/56/88/1f1757a84093ad85b9bf6a93af957d178fce1eed14fc56c332e074851130/ingots-0.41.0-py3-none-any.whl", hash = "sha256:0eb34a7e94cdb3fc3d0b763ad4b07acb7a10de1647595910341ac21123d3456e", size = 124449, upload-time = "2026-12-25T13:44:50.297Z" },
 ]
 
 [[package]]

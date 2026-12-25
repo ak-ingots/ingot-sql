@@ -1,0 +1,18 @@
+"""
+SQL in the project: the schema, the spaces of the tables of its addons and
+of the application.
+"""
+
+__all__ = ("@CLASS_NAME@SqlSchemaUnit", "@CLASS_NAME@SqlUnit")
+
+from ingot_sql.contrib.aiosqlite import SqliteSqlUnit
+from ingot_sql.sql.schema import SqlSchemaUnit
+from ingots.puer import Slot
+
+
+class @CLASS_NAME@SqlSchemaUnit(SqlSchemaUnit):
+    """The spaces of the tables go into its slots, one for each addon."""
+
+
+class @CLASS_NAME@SqlUnit(SqliteSqlUnit):
+    schema = Slot(@CLASS_NAME@SqlSchemaUnit)
