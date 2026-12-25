@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import itertools
 import os
 import pathlib
 import sqlite3
@@ -17,28 +18,28 @@ from ingots.testing import ProjectFixture, ProjectTestCase
 from ingot_sql.contrib.aiosqlite import (
     DefaultSqliteDatabase,
     Sqlite,
-    SqliteDatabase,
     SqliteProject,
     SqliteQueriesUnit,
     SqliteSqlDatabasesUnit,
     SqliteSqlUnit,
     SqliteStatement,
-    SqliteTemplate,
 )
 from ingot_sql.project import SqlProject
 from ingot_sql.sql import (
-    BaseSqlTemplate,
+    BoundStatement,
     SqlDatabaseError,
     SqlError,
     SqlIntegrityError,
-    SqlName,
     SqlStatementError,
     SqlTransientError,
     Statement,
 )
-from ingot_sql.sql.databases import BaseSqlDatabase
+from ingot_sql.sql.databases import BaseSqlDatabase, SqlTransaction
 from ingot_sql.sql.queries import BaseSqlQueriesUnit
+from ingot_sql.sql.schema import SqlColumn, SqlTable
 from ingot_sql.testing.contracts import SqlDatabaseContract
+
+from ..dialects import Name
 
 DIRECTORY = tempfile.TemporaryDirectory()
 PATH = str(pathlib.Path(DIRECTORY.name) / "contract.db")
@@ -82,24 +83,26 @@ class MemoryTestCase(ProjectTestCase):
         self.assertIsInstance(db, DefaultSqliteDatabase)
         self.assertEqual(repr(db), "<DefaultSqliteDatabase :memory:>")
         async with db.transaction() as tx:
-            await tx.execute(SqliteTemplate("CREATE TABLE t (n INT)").build())
-            await tx.execute(SqliteTemplate("INSERT INTO t VALUES ({})").build(1))
+            await tx.execute(BoundStatement(text="CREATE TABLE t (n INT)"))
+            await tx.execute(Statement[Sqlite, int]("INSERT INTO t VALUES (?)").bind(1))
         async with db.transaction() as tx:
-            query = SqliteTemplate("SELECT n FROM t").build()
+            query = BoundStatement[Sqlite](text="SELECT n FROM t")
             self.assertEqual(await tx.fetch_one(query), (1,))
 
     async def test_the_foreign_keys_are_enforced(self) -> None:
         db = await self.memory.sql.databases.default
         async with db.transaction() as tx:
             await tx.execute(
-                SqliteTemplate("CREATE TABLE a (uid INT PRIMARY KEY)").build()
+                BoundStatement(text="CREATE TABLE a (uid INT PRIMARY KEY)")
             )
             await tx.execute(
-                SqliteTemplate("CREATE TABLE b (a_uid INT REFERENCES a (uid))").build()
+                BoundStatement(text="CREATE TABLE b (a_uid INT REFERENCES a (uid))")
             )
         with self.assertRaises(SqlIntegrityError) as caught:
             async with db.transaction() as tx:
-                await tx.execute(SqliteTemplate("INSERT INTO b VALUES ({})").build(1))
+                await tx.execute(
+                    BoundStatement(text="INSERT INTO b VALUES (?)", values=(1,))
+                )
         self.assertEqual(caught.exception.code, "SQLITE_CONSTRAINT_FOREIGNKEY")
 
     async def test_the_connection_of_the_driver_is_at_hand(self) -> None:
@@ -109,10 +112,10 @@ class MemoryTestCase(ProjectTestCase):
 
     async def test_a_cancelled_statement_is_interrupted(self) -> None:
         db = await self.memory.sql.databases.default
-        endless = SqliteTemplate(
-            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n)"
+        endless = BoundStatement[Sqlite](
+            text="WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n)"
             " SELECT count(*) FROM n"
-        ).build()
+        )
         for run in ("execute", "fetch_one", "fetch_all"):
             with self.subTest(run):
 
@@ -130,7 +133,7 @@ class MemoryTestCase(ProjectTestCase):
                 with self.assertRaises(asyncio.CancelledError):
                     await asyncio.wait_for(task, 5)
                 async with db.transaction() as tx:
-                    one = SqliteTemplate("SELECT 1").build()
+                    one = BoundStatement[Sqlite](text="SELECT 1")
                     self.assertEqual(await tx.fetch_one(one), (1,))
 
     async def test_a_closed_database_refuses_a_transaction(self) -> None:
@@ -144,17 +147,19 @@ class MemoryTestCase(ProjectTestCase):
     async def test_a_failed_commit_rolls_back(self) -> None:
         db = await self.memory.sql.databases.default
         async with db.transaction() as tx:
-            await tx.execute(SqliteTemplate("CREATE TABLE t (n INT)").build())
+            await tx.execute(BoundStatement(text="CREATE TABLE t (n INT)"))
         with self.assertRaises(SqlDatabaseError):
             async with db.transaction() as tx:
-                await tx.execute(SqliteTemplate("INSERT INTO t VALUES ({})").build(1))
+                await tx.execute(
+                    BoundStatement(text="INSERT INTO t VALUES (?)", values=(1,))
+                )
                 # COMMIT fails: no transaction is open any more
                 await tx.connection.execute("ROLLBACK")
                 await tx.connection.execute("BEGIN")
                 await tx.connection.execute("INSERT INTO t VALUES (2)")
                 await tx.connection.execute("COMMIT")
         async with db.transaction() as tx:
-            query = SqliteTemplate("SELECT n FROM t").build()
+            query = BoundStatement[Sqlite](text="SELECT n FROM t")
             self.assertEqual(await tx.fetch_one(query), (2,))
 
     async def test_a_failed_rollback_is_logged_and_the_error_kept(self) -> None:
@@ -201,7 +206,7 @@ class PoolTestCase(ProjectTestCase):
         project = await fixture.create(self)
         db = await project.sql.databases.default
         async with db.transaction() as tx:
-            await tx.execute(SqliteTemplate("CREATE TABLE t (n INT)").build())
+            await tx.execute(BoundStatement(text="CREATE TABLE t (n INT)"))
         connections = set()
 
         async def insert(n: int) -> None:
@@ -349,7 +354,7 @@ class BasePoolTestCase(ProjectTestCase):
             async with db.transaction():
                 pass
         async with db.transaction() as tx:
-            one = SqliteTemplate("SELECT 1").build()
+            one = BoundStatement[Sqlite](text="SELECT 1")
             self.assertEqual(await tx.fetch_one(one), (1,))
 
     async def test_a_connection_given_back_after_the_shutdown_is_closed(
@@ -359,7 +364,7 @@ class BasePoolTestCase(ProjectTestCase):
         async with db.transaction() as tx:
             await db._shut_down()
             connection = tx.connection
-            await tx.execute(SqliteTemplate("SELECT 1").build())
+            await tx.execute(BoundStatement(text="SELECT 1"))
         with self.assertRaises(ValueError):
             await connection.execute("SELECT 1")
 
@@ -374,70 +379,60 @@ class QueriesTestCase(ProjectTestCase):
         self.assertIsInstance(db.queries, SqliteQueriesUnit)
         self.assertIsInstance(db.queries, BaseSqlQueriesUnit)
         self.assertEqual(db.queries.full_name, "sql.databases.default.queries")
-        template: BaseSqlTemplate[Sqlite] = db.queries.create_template("SELECT {}")
-        self.assertIsInstance(template, SqliteTemplate)
+        self.assertEqual(next(db.queries.generate_placeholders()), "?")
+        self.assertEqual(db.queries.quote_name(Name('a"b')), '"a""b"')
 
-    async def test_a_statement_is_built_with_no_database_opened(self) -> None:
+    async def test_a_statement_is_prepared_with_no_database_opened(self) -> None:
         missing = os.path.join(DIRECTORY.name, "missing", "app.db")
         fixture = ProjectFixture(
             SqliteProject, configs={"SQLITE_DEFAULT_PATH": missing}
         )
         project = await fixture.create(self)
-        template = project.sql.databases.default.queries.create_template(
-            "SELECT {} FROM {}"
-        )
-        statement = template.build(1, SqlName("t"))
-        self.assertEqual(
-            (statement, statement.text),
-            (Statement('SELECT ? FROM "t"', (1,)), 'SELECT ? FROM "t"'),
-        )
-
-    async def test_the_database_compiles_nothing_itself(self) -> None:
-        for cls in (BaseSqlDatabase, SqliteDatabase, DefaultSqliteDatabase):
-            for name in ("compile", "_get_placeholder", "_escape_literal"):
-                with self.subTest(cls.__name__, name=name):
-                    self.assertFalse(hasattr(cls, name))
+        queries = project.sql.databases.default.queries
+        mark = next(queries.generate_placeholders())
+        table = queries.quote_name(Name("t"))
+        bound = Statement[Sqlite, int](f"SELECT {mark} FROM {table}").bind(1)
+        self.assertEqual((bound.text, bound.values), ('SELECT ? FROM "t"', (1,)))
 
     async def test_an_addon_written_once_runs_on_the_database(self) -> None:
         db = await self.memory.sql.databases.default
+        users = UsersStorage(db)
         async with db.transaction() as tx:
             await tx.execute(
-                SqliteTemplate("CREATE TABLE users (name TEXT, age INT)").build()
+                BoundStatement(text="CREATE TABLE users (name TEXT, age INT)")
             )
-        await add_user(db, "bee", 30)
-        self.assertEqual(await find_age(db, "bee"), 30)
-        self.assertIsNone(await find_age(db, "nobody"))
-
-    async def test_the_runners_run_a_statement_built_before(self) -> None:
-        db = await self.memory.sql.databases.default
-        create = SqliteTemplate("CREATE TABLE t (n INT)").build()
-        insert = SqliteTemplate("INSERT INTO t VALUES ({})").build(1)
-        query = SqliteTemplate[tuple[int]]("SELECT n FROM t").build()
-        async with db.transaction() as tx:
-            await tx.execute(create)
-            self.assertEqual(await tx.execute(insert), 1)
-            self.assertEqual(await tx.execute(insert), 1)
-            self.assertEqual(await tx.fetch_one(query), (1,))
-            async with tx.fetch_all(query) as rows:
-                self.assertEqual([row async for row in rows], [(1,), (1,)])
-
-    async def test_the_runners_run_a_statement_written_by_hand(self) -> None:
-        db = await self.memory.sql.databases.default
-        statement: SqliteStatement = Statement("SELECT 'a', ?", (1,))
-        async with db.transaction() as tx:
-            self.assertEqual(await tx.fetch_one(statement), ("a", 1))
+            await users.add(tx, "bee", 30)
+            await users.add(tx, "o'bee", 12)
+            self.assertEqual(await users.get_age(tx, "bee"), 30)
+            self.assertEqual(await users.get_age(tx, "o'bee"), 12)
+            self.assertIsNone(await users.get_age(tx, "nobody"))
+            # a value is no SQL, whatever it holds
+            self.assertIsNone(await users.get_age(tx, "' OR 1=1 --"))
+            # an IN with a quote in a value
+            marks = db.queries.generate_placeholders()
+            listed = ", ".join(itertools.islice(marks, 2))
+            adults = BoundStatement[Sqlite](
+                text=f"SELECT name FROM users WHERE name IN ({listed})"
+                f" AND age < {next(marks)}",
+                values=("bee", "o'bee", 18),
+            )
+            self.assertEqual(await tx.fetch_one(adults), ("o'bee",))
 
 
 class SqliteReadsTestCase(ProjectTestCase):
-    """What ``SqliteTemplate`` builds, as SQLite itself reads it."""
+    """What the queries unit gives, as SQLite itself reads it."""
 
     memory = ProjectFixture(SqliteProject)
 
     async def test_a_name_stays_one_name_whatever_is_in_it(self) -> None:
         db = await self.memory.sql.databases.default
+        quote = db.queries.quote_name
+        # a table and a column holding a quote, a backtick and a percent
         for number, name in enumerate(
             (
                 'a"b',
+                "a`b",
+                "10%",
                 "it's",
                 "{}",
                 "a?b",
@@ -445,46 +440,45 @@ class SqliteReadsTestCase(ProjectTestCase):
                 "@a",
                 "#a",
                 "[a]",
-                "10%",
                 "x -- y",
                 "/* x",
                 'a" ; DROP TABLE t; --',
             )
         ):
             with self.subTest(name):
-                table = SqlName(f"{number} {name}")
-                create = SqliteTemplate("CREATE TABLE {} ({} INT)")
-                insert = SqliteTemplate("INSERT INTO {} VALUES ({})")
-                query = SqliteTemplate("SELECT {}, {} FROM {}")
+                table, column = Name(f"{number} {name}"), Name(name)
                 async with db.transaction() as tx:
-                    await tx.execute(create.build(table, SqlName(name)))
-                    await tx.execute(insert.build(table, 1))
-                    row = await tx.fetch_one(query.build(SqlName(name), 2, table))
+                    await tx.execute(
+                        BoundStatement(
+                            text=f"CREATE TABLE {quote(table)} ({quote(column)} INT)"
+                        )
+                    )
+                    await tx.execute(
+                        BoundStatement(
+                            text=f"INSERT INTO {quote(table)} VALUES (?)", values=(1,)
+                        )
+                    )
+                    row = await tx.fetch_one(
+                        BoundStatement(
+                            text=f"SELECT {quote(column)}, ? FROM {quote(table)}",
+                            values=(2,),
+                        )
+                    )
                 self.assertEqual(row, (1, 2))
 
     async def test_a_value_is_never_read_as_sql(self) -> None:
         db = await self.memory.sql.databases.default
+        select = Statement[Sqlite, str]("SELECT ?")
         for value in ("' OR 1=1 --", '"; DROP TABLE t', "?", ":a", "{}", "a\0b"):
             with self.subTest(value):
-                statement = SqliteTemplate("SELECT {}").build(value)
-                self.assertEqual(statement.text, "SELECT ?")
                 async with db.transaction() as tx:
-                    self.assertEqual(await tx.fetch_one(statement), (value,))
-
-    async def test_fragments_put_their_values_where_sqlite_reads_them(
-        self,
-    ) -> None:
-        db = await self.memory.sql.databases.default
-        pair = SqliteTemplate("{}, {}").build(2, 3)
-        statement = SqliteTemplate("SELECT {}, {}, {}").build(1, pair, 4)
-        async with db.transaction() as tx:
-            self.assertEqual(await tx.fetch_one(statement), (1, 2, 3, 4))
+                    self.assertEqual(await tx.fetch_one(select.bind(value)), (value,))
 
     async def test_a_value_the_driver_cannot_bind_is_a_database_error(
         self,
     ) -> None:
         db = await self.memory.sql.databases.default
-        statement = SqliteTemplate("SELECT {}").build(t.cast(t.Any, object()))
+        statement = Statement[Sqlite, t.Any]("SELECT ?").bind(object())
         with self.assertRaises(SqlDatabaseError):
             async with db.transaction() as tx:
                 await tx.fetch_one(statement)
@@ -497,8 +491,8 @@ class RefusedStatementTestCase(ProjectTestCase):
         self,
     ) -> None:
         db = await self.memory.sql.databases.default
-        query = SqliteTemplate("SELECT 1").build()
-        refused = SqliteTemplate("SELECT {}").build("s3cret")
+        query = BoundStatement[Sqlite](text="SELECT 1")
+        refused = Statement[Sqlite, str]("SELECT ?").bind("s3cret")
         async with db.transaction() as tx, tx.fetch_all(query):
             for run in ("execute", "fetch_one", "fetch_all"):
                 with self.subTest(run):
@@ -516,7 +510,7 @@ class RefusedStatementTestCase(ProjectTestCase):
         self,
     ) -> None:
         db = await self.memory.sql.databases.default
-        query = SqliteTemplate("SELECT {}").build("s3cret")
+        query = Statement[Sqlite, str]("SELECT ?").bind("s3cret")
         async with db.transaction() as tx:
             async with tx.fetch_all(query) as rows:
                 kept = rows
@@ -527,16 +521,10 @@ class RefusedStatementTestCase(ProjectTestCase):
         self.assertNotIn("s3cret", repr(caught.exception))
 
 
-class ShopTemplate[RowType = tuple[t.Any, ...]](SqliteTemplate[RowType]):
+class ShopQueriesUnit(SqliteQueriesUnit):
     @t.override
     def _quote_name(self, name: str) -> str:
         return "`" + name.replace("`", "``") + "`"
-
-
-class ShopQueriesUnit(SqliteQueriesUnit):
-    @t.override
-    def create_template(self, text: t.LiteralString) -> ShopTemplate[t.Any]:
-        return ShopTemplate(text)
 
 
 class ShopDatabase(DefaultSqliteDatabase):
@@ -563,10 +551,6 @@ class MasterAndReplicaTestCase(ProjectTestCase):
         master = self.shop.sql.databases.default
         replica = self.shop.sql.databases.replica
         self.assertIsNot(master.queries, replica.queries)
-        self.assertIsNot(
-            master.queries.create_template("SELECT 1"),
-            replica.queries.create_template("SELECT 1"),
-        )
         self.assertEqual(replica.queries.full_name, "sql.databases.replica.queries")
 
     async def test_queries_replaced_once_serve_every_database_of_the_class(
@@ -575,35 +559,50 @@ class MasterAndReplicaTestCase(ProjectTestCase):
         for db in (self.shop.sql.databases.default, self.shop.sql.databases.replica):
             with self.subTest(db.name):
                 await db
-                statement = db.queries.create_template("SELECT {} AS {}").build(
-                    1, SqlName("n")
+                quote = db.queries.quote_name
+                self.assertEqual(quote(Name("n")), "`n`")
+                mark = next(db.queries.generate_placeholders())
+                statement = BoundStatement[Sqlite](
+                    text=f"SELECT {mark} AS {quote(Name('n'))}",
+                    values=(1,),
                 )
-                self.assertEqual(statement.text, "SELECT ? AS `n`")
                 async with db.transaction() as tx:
                     self.assertEqual(await tx.fetch_one(statement), (1,))
 
 
-async def add_user[DialectType](
-    db: BaseSqlDatabase[t.Any, DialectType], name: str, age: int
-) -> None:
+class UsersTable(SqlTable):
+    tbl_name = "users"
+    name = SqlColumn("name")
+    age = SqlColumn("age")
+
+
+class UsersStorage[DialectType]:
     """A storage of an addon, written once for any dialect."""
-    template: BaseSqlTemplate[DialectType] = db.queries.create_template(
-        "INSERT INTO {} VALUES ({}, {})"
-    )
-    async with db.transaction() as tx:
-        await tx.execute(template.build(SqlName("users"), name, age))
 
+    def __init__(self, db: BaseSqlDatabase[t.Any, DialectType]) -> None:
+        users = UsersTable()
+        quote, marks = db.queries.quote_name, db.queries.generate_placeholders()
+        self._insert: Statement[DialectType, str, int] = Statement(
+            f"INSERT INTO {quote(users)} ({quote(users.name)}, {quote(users.age)})"
+            f" VALUES ({next(marks)}, {next(marks)})"
+        )
+        marks = db.queries.generate_placeholders()
+        self._get_age: Statement[DialectType, str] = Statement(
+            f"SELECT {quote(users.age)} FROM {quote(users)}"
+            f" WHERE {quote(users.name)} = {next(marks)}"
+        )
 
-async def find_age[DialectType](
-    db: BaseSqlDatabase[t.Any, DialectType], name: str
-) -> int | None:
-    template: BaseSqlTemplate[DialectType, tuple[int]] = db.queries.create_template(
-        "SELECT {} FROM {} WHERE {} = {}"
-    )
-    statement = template.build(SqlName("age"), SqlName("users"), SqlName("name"), name)
-    async with db.transaction() as tx:
-        row = await tx.fetch_one(statement)
-    return None if row is None else row[0]
+    async def add(
+        self, tx: SqlTransaction[t.Any, DialectType], name: str, age: int
+    ) -> None:
+        await tx.execute(self._insert.bind(name, age))
+
+    async def get_age(
+        self, tx: SqlTransaction[t.Any, DialectType], name: str
+    ) -> int | None:
+        row = await tx.fetch_one(self._get_age.bind(name))
+        age: int | None = None if row is None else row[0]
+        return age
 
 
 # What mypy refuses, checked by `make lint`: never called. Each `type: ignore`
@@ -619,51 +618,25 @@ class Sqlitefork(Sqlite):
 async def check_types(
     project: SqliteProject,
     any_backend: SqlProject,
-    mysql: Statement[Mysql],
-    narrower: Statement[Sqlitefork],
+    mysql: BoundStatement[Mysql],
+    narrower: BoundStatement[Sqlitefork],
     fork: BaseSqlDatabase[t.Any, Sqlitefork],
+    named: SqliteStatement[str, int],
 ) -> None:
     db = project.sql.databases.default
-    template: BaseSqlTemplate[Sqlite, tuple[str, int]] = db.queries.create_template(
-        "SELECT name, age FROM t"
-    )
-    ages = template.build()
-    t.assert_type(ages, SqliteStatement[tuple[str, int]])
-    t.assert_type(
-        SqliteTemplate[tuple[str, int]]("SELECT name, age FROM t").build(),
-        SqliteStatement[tuple[str, int]],
-    )
-    plain = SqliteTemplate("SELECT 1").build()
+    # the alias is the statement of the dialect of SQLite
+    t.assert_type(named, Statement[Sqlite, str, int])
+    ages = named.bind("bee", 30)
+    t.assert_type(ages, BoundStatement[Sqlite])
     async with db.transaction() as tx:
-        await tx.execute(plain)
+        await tx.execute(ages)
+        # a statement of a subclass of the dialect passes
         await tx.execute(narrower)
-        row = await tx.fetch_one(ages)
-        t.assert_type(row, tuple[str, int] | None)
-        async with tx.fetch_all(ages) as rows:
-            async for _, age in rows:
-                t.assert_type(age, int)
-        await tx.execute(mysql)  # type: ignore[arg-type]
-        await tx.fetch_one(mysql)  # type: ignore[arg-type]
-        tx.fetch_all(mysql)  # type: ignore[arg-type]
-        await tx.execute(SqliteTemplate("DELETE FROM t"))  # type: ignore[arg-type]
-        await tx.fetch_one(SqliteTemplate("SELECT 1"))  # type: ignore[arg-type]
-        tx.fetch_all(SqliteTemplate("SELECT 1"))  # type: ignore[arg-type]
-        await tx.execute("DELETE FROM t")  # type: ignore[arg-type]
-        await tx.fetch_one("SELECT 1")  # type: ignore[arg-type]
-        tx.fetch_all("SELECT 1")  # type: ignore[arg-type]
     async with fork.transaction() as forked:
-        await forked.execute(plain)  # type: ignore[arg-type]
+        await forked.execute(ages)  # type: ignore[arg-type]
     # the dialect of the databases of any backend is `Any`: nothing is checked
     async with any_backend.sql.databases.default.transaction() as unchecked:
         await unchecked.execute(mysql)
-
-
-async def check_crossed[A, B](
-    a: BaseSqlDatabase[t.Any, A], b: BaseSqlDatabase[t.Any, B]
-) -> None:
-    statement = a.queries.create_template("SELECT 1").build()
-    async with b.transaction() as tx:
-        await tx.execute(statement)  # type: ignore[arg-type]
 
 
 class ErrorsTestCase(unittest.TestCase):

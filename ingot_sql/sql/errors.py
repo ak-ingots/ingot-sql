@@ -13,11 +13,10 @@ __all__ = (
 
 import typing as t
 
-from .data import Statement
+from .statements import BoundStatement
 
 if t.TYPE_CHECKING:
-    from .schema import SqlTable
-    from .template import BaseSqlTemplate
+    from .schema import BaseSqlName
 
 
 class SqlError(Exception):
@@ -31,36 +30,28 @@ class SqlError(Exception):
 class SqlStatementError(SqlError):
     """
     A statement unfit, found before the driver. A bug of its code. A
-    :class:`~ingot_sql.sql.BaseSqlTemplate` refuses a template when made, and params not
-    matching its placeholders or a name when it builds. A runner refuses a
-    statement run while rows are read, or rows read after their block. A
+    :class:`~ingot_sql.sql.queries.BaseSqlQueriesUnit` refuses a name holding
+    what its driver cannot carry. A runner refuses a statement run while rows
+    are read, or rows read after their block. A
     :class:`~ingot_sql.sql.schema.SqlShardedTable` of no shard refuses to give
     its name.
     """
 
-    args: (
-        "tuple[str, BaseSqlTemplate[t.Any, t.Any] | Statement[t.Any, t.Any] | SqlTable]"
-    )
+    args: "tuple[str, BoundStatement[t.Any] | BaseSqlName]"
 
     @classmethod
-    def for_statement(
-        cls,
-        message: str,
-        sql: "BaseSqlTemplate[t.Any, t.Any] | Statement[t.Any, t.Any]",
-    ) -> t.Self:
-        return cls(message, sql)
+    def for_statement(cls, message: str, statement: BoundStatement[t.Any]) -> t.Self:
+        return cls(message, statement)
 
     @classmethod
-    def for_table(cls, message: str, table: "SqlTable") -> t.Self:
-        return cls(message, table)
+    def for_name(cls, message: str, name: "BaseSqlName") -> t.Self:
+        return cls(message, name)
 
     @property
-    def sql(
-        self,
-    ) -> "BaseSqlTemplate[t.Any, t.Any] | Statement[t.Any, t.Any] | SqlTable":
+    def sql(self) -> "BoundStatement[t.Any] | BaseSqlName":
         """
-        What was refused: the template, the statement given to a runner, or
-        the table. None shows values.
+        What was refused: the statement given to a runner, or the name. None
+        shows values.
         """
         return self.args[1]
 

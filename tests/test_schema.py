@@ -14,19 +14,19 @@ from ingots.testing import ProjectFixture, ProjectTestCase
 from ingot_sql import sql as ingot_sql_sql
 from ingot_sql.contrib.aiosqlite import (
     SqliteProject,
+    SqliteQueriesUnit,
     SqliteSqlUnit,
-    SqliteStatement,
-    SqliteTemplate,
 )
 from ingot_sql.project import SqlProject
 from ingot_sql.sql import (
-    BaseSqlName,
-    SqlName,
+    BoundStatement,
     SqlStatementError,
     SqlUnit,
     schema,
 )
+from ingot_sql.sql.queries import BaseSqlQueriesUnit
 from ingot_sql.sql.schema import (
+    BaseSqlName,
     BoundSqlColumn,
     SqlColumn,
     SqlForeignKey,
@@ -37,7 +37,7 @@ from ingot_sql.sql.schema import (
     sql_foreign_key,
 )
 
-from .dialects import ConnectorTemplate, PsycopgTemplate
+from .dialects import DialectsProject, Name
 
 
 # an addon of profiles and sessions
@@ -202,41 +202,70 @@ class AppProject(AuthProject, ShopProject, SqliteProject):
     sql = Slot(AppSqlUnit)
 
 
-def find_name(project: AuthProject, uid: str) -> SqliteStatement:
+def find_name[DialectType](
+    queries: BaseSqlQueriesUnit[DialectType], project: AuthProject, uid: str
+) -> BoundStatement[DialectType]:
     profiles = project.sql.schema.auth.profiles
-    return SqliteTemplate("SELECT {} FROM {} WHERE {} = {}").build(
-        profiles.name, profiles, profiles.uid, uid
+    quote, marks = queries.quote_name, queries.generate_placeholders()
+    return BoundStatement(
+        text=(
+            f"SELECT {quote(profiles.name)} FROM {quote(profiles)}"
+            f" WHERE {quote(profiles.uid)} = {next(marks)}"
+        ),
+        values=(uid,),
     )
 
 
-def join_names[TableType: SqlTable](
-    column: BoundSqlColumn, fk: SqlForeignKey[TableType], joined: TableType
-) -> SqliteStatement:
+def join_names[DialectType, TableType: SqlTable](
+    queries: BaseSqlQueriesUnit[DialectType],
+    column: BoundSqlColumn,
+    fk: SqlForeignKey[TableType],
+    joined: TableType,
+) -> BoundStatement[DialectType]:
     """A method of an addon relating two tables."""
+    quote = queries.quote_name
     (own,), (pk,) = fk.get_columns(), joined.get_pk()
     table = own.get_table()
-    return SqliteTemplate("SELECT {}.{} FROM {} JOIN {} ON {}.{} = {}.{}").build(
-        joined, column, table, joined, table, own, joined, pk
+    return BoundStatement(
+        text=(
+            f"SELECT {quote(joined)}.{quote(column)} FROM {quote(table)}"
+            f" JOIN {quote(joined)} ON {quote(table)}.{quote(own)}"
+            f" = {quote(joined)}.{quote(pk)}"
+        )
     )
 
 
-def list_parents[TableType: SqlTable](
-    column: BoundSqlColumn, fk: SqlForeignKey[TableType], table: TableType
-) -> SqliteStatement:
+def list_parents[DialectType, TableType: SqlTable](
+    queries: BaseSqlQueriesUnit[DialectType],
+    column: BoundSqlColumn,
+    fk: SqlForeignKey[TableType],
+    table: TableType,
+) -> BoundStatement[DialectType]:
     """A method of an addon joining a table with itself."""
+    quote = queries.quote_name
     (own,), (pk,) = fk.get_columns(), table.get_pk()
-    return SqliteTemplate("SELECT p.{} FROM {} AS c JOIN {} AS p ON c.{} = p.{}").build(
-        column, table, table, own, pk
+    return BoundStatement(
+        text=(
+            f"SELECT p.{quote(column)} FROM {quote(table)} AS c"
+            f" JOIN {quote(table)} AS p ON c.{quote(own)} = p.{quote(pk)}"
+        )
     )
 
 
-def list_actors(project: AuthProject, month: str) -> SqliteStatement:
+def list_actors[DialectType](
+    queries: BaseSqlQueriesUnit[DialectType], project: AuthProject, month: str
+) -> BoundStatement[DialectType]:
     activities = project.sql.schema.auth.activities.get_shard(month)
-    return SqliteTemplate("SELECT {} FROM {}").build(activities.who, activities)
+    quote = queries.quote_name
+    return BoundStatement(
+        text=f"SELECT {quote(activities.who)} FROM {quote(activities)}"
+    )
 
 
 async def fetch(
-    project: SqlProject, query: SqliteStatement, *setup: SqliteStatement
+    project: SqlProject,
+    query: BoundStatement[t.Any],
+    *setup: BoundStatement[t.Any],
 ) -> list[tuple[t.Any, ...]]:
     db = await project.sql.databases.default
     async with db.transaction() as tx:
@@ -247,10 +276,10 @@ async def fetch(
 
 
 class ExportsTestCase(unittest.TestCase):
-    def test_the_names_are_public_from_the_sql_package(self) -> None:
-        for name in ("BaseSqlName", "SqlName"):
-            with self.subTest(name):
-                self.assertIn(name, ingot_sql_sql.__all__)
+    def test_the_base_of_the_names_is_public_from_the_schema_alone(self) -> None:
+        self.assertIn("BaseSqlName", schema.__all__)
+        self.assertNotIn("BaseSqlName", ingot_sql_sql.__all__)
+        self.assertNotIn("SqlName", ingot_sql_sql.__all__)
 
     def test_the_schema_is_public_from_its_package(self) -> None:
         for name in (
@@ -270,13 +299,15 @@ class ExportsTestCase(unittest.TestCase):
         self.assertEqual(SqlSchemaUnit.__module__, "ingot_sql.sql.schema")
 
 
-class NamesTestCase(unittest.TestCase):
-    def test_a_name_made_by_hand_a_table_and_a_bound_column_are_names(
+class NamesTestCase(ProjectTestCase):
+    dialects = ProjectFixture(DialectsProject)
+
+    async def test_a_name_made_by_hand_a_table_and_a_bound_column_are_names(
         self,
     ) -> None:
         profiles = AuthProfilesTable()
         for name, expected in (
-            (SqlName("a"), "a"),
+            (Name("a"), "a"),
             (profiles, "auth_profiles"),
             (profiles.name, "name"),
         ):
@@ -284,60 +315,58 @@ class NamesTestCase(unittest.TestCase):
                 self.assertIsInstance(name, BaseSqlName)
                 self.assertEqual(name.get_name(), expected)
 
-    def test_a_base_name_gives_no_name(self) -> None:
+    async def test_a_base_name_gives_no_name(self) -> None:
         with self.assertRaises(NotImplementedError):
             BaseSqlName().get_name()
 
-    def test_a_name_and_a_column_have_no_public_name(self) -> None:
-        self.assertFalse(dataclasses.is_dataclass(SqlName))
-        self.assertFalse(hasattr(SqlName("a"), "name"))
+    async def test_a_bound_column_is_a_direct_subclass_of_the_base_name(self) -> None:
+        self.assertEqual(BoundSqlColumn.__bases__, (BaseSqlName,))
+
+    async def test_a_name_and_a_column_have_no_public_name(self) -> None:
+        self.assertFalse(dataclasses.is_dataclass(BoundSqlColumn))
+        self.assertFalse(hasattr(Name("a"), "name"))
         self.assertFalse(hasattr(AuthProfilesTable().uid, "name"))
 
-    def test_a_template_takes_the_names_of_the_schema(self) -> None:
+    async def test_the_queries_unit_takes_the_names_of_the_schema(self) -> None:
         users = AuthProfilesTable()
-        statement = SqliteTemplate("SELECT {} FROM {} WHERE {} = {}").build(
-            users.name, users, users.uid, "1"
-        )
-        self.assertEqual(
-            (statement.text, statement.values),
-            ('SELECT "name" FROM "auth_profiles" WHERE "uid" = ?', ("1",)),
-        )
+        for name, text in ((users, '"auth_profiles"'), (users.name, '"name"')):
+            with self.subTest(text):
+                self.assertEqual(self.dialects.sqlite.quote_name(name), text)
 
-    def test_a_template_quotes_what_get_name_gives(self) -> None:
+    async def test_a_name_is_quoted_as_what_get_name_gives(self) -> None:
         class OwnName(BaseSqlName):
             @t.override
             def get_name(self) -> str:
                 return 'a"b'
 
-        statement = SqliteTemplate("SELECT {}").build(OwnName())
-        self.assertEqual((statement.text, statement.values), ('SELECT "a""b"', ()))
+        self.assertEqual(self.dialects.sqlite.quote_name(OwnName()), '"a""b"')
 
-    def test_each_dialect_quotes_a_table_and_a_column_its_own_way(self) -> None:
+    async def test_each_dialect_quotes_a_table_and_a_column_its_own_way(self) -> None:
         class Odd(SqlTable):
             tbl_name = 'a"`b'
             share = SqlColumn("10%")
 
-        for cls, text in (
-            (SqliteTemplate, 'SELECT "10%" FROM "a""`b"'),
-            (PsycopgTemplate, 'SELECT "10%%" FROM "a""`b"'),
-            (ConnectorTemplate, 'SELECT `10%` FROM `a"``b`'),
+        for queries, text in (
+            (self.dialects.sqlite, '"10%" "a""`b"'),
+            (self.dialects.psycopg, '"10%%" "a""`b"'),
+            (self.dialects.connector, '`10%` `a"``b`'),
         ):
-            with self.subTest(cls.__name__):
-                statement = cls("SELECT {} FROM {}").build(Odd().share, Odd())
-                self.assertEqual(statement.text, text)
+            with self.subTest(queries.name):
+                quoted = (
+                    f"{queries.quote_name(Odd().share)} {queries.quote_name(Odd())}"
+                )
+                self.assertEqual(quoted, text)
 
-    def test_a_nul_in_a_table_or_a_column_is_refused(self) -> None:
+    async def test_a_nul_in_a_table_or_a_column_is_refused(self) -> None:
         class Nul(SqlTable):
             tbl_name = "a\0b"
             uid = SqlColumn("c\0d")
 
-        template = SqliteTemplate("SELECT {}, {}")
         for name in (Nul(), Nul().uid):
             with self.subTest(type(name).__name__):
                 with self.assertRaises(SqlStatementError) as caught:
-                    template.build("s3cret", name)
-                self.assertIs(caught.exception.sql, template)
-                self.assertNotIn("s3cret", str(caught.exception))
+                    self.dialects.sqlite.quote_name(name)
+                self.assertIs(caught.exception.sql, name)
 
 
 class ColumnTestCase(unittest.TestCase):
@@ -361,12 +390,15 @@ class ColumnTestCase(unittest.TestCase):
 
     def test_a_column_is_bound_anew_and_equal_by_its_table_and_name(self) -> None:
         profiles = AuthProfilesTable()
-        self.assertIsNot(profiles.name, profiles.name)
-        self.assertEqual(profiles.name, profiles.name)
-        self.assertEqual(hash(profiles.name), hash(profiles.name))
+        # both alive: a hash of the address would differ
+        first, second = profiles.name, profiles.name
+        self.assertIsNot(first, second)
+        self.assertEqual(first, second)
+        self.assertEqual(hash(first), hash(second))
+        self.assertEqual(len({first, second}), 1)
         self.assertNotEqual(profiles.name, profiles.uid)
         self.assertNotEqual(profiles.name, AuthProfilesTable().name)
-        self.assertNotEqual(profiles.name, SqlName("name"))
+        self.assertNotEqual(profiles.name, Name("name"))
 
 
 class TableTestCase(unittest.TestCase):
@@ -467,7 +499,9 @@ class KeyTestCase(unittest.TestCase):
         self.assertEqual(key.get_columns()[0].get_name(), "uid")
 
 
-class ShardedTableTestCase(unittest.TestCase):
+class ShardedTableTestCase(ProjectTestCase):
+    dialects = ProjectFixture(DialectsProject)
+
     def test_a_shard_is_a_table_of_the_same_class_named_by_its_key(self) -> None:
         for activities, name in (
             (AuthActivitiesTable(), "auth_activities_202612"),
@@ -514,19 +548,23 @@ class ShardedTableTestCase(unittest.TestCase):
         self.assertIs(type(copy), SqlStatementError)
         self.assertEqual(str(copy), str(caught.exception))
 
-    def test_a_template_refuses_a_table_of_no_shard(self) -> None:
-        with self.assertRaises(SqlStatementError):
-            SqliteTemplate("SELECT 1 FROM {}").build(AuthActivitiesTable())
+    async def test_a_queries_unit_refuses_a_table_of_no_shard(self) -> None:
+        activities = AuthActivitiesTable()
+        with self.assertRaises(SqlStatementError) as caught:
+            self.dialects.sqlite.quote_name(activities)
+        self.assertIs(caught.exception.sql, activities)
 
-    def test_the_key_of_a_shard_is_quoted_with_its_name(self) -> None:
+    async def test_the_key_of_a_shard_is_quoted_with_its_name(self) -> None:
         shard = AuthActivitiesTable().get_shard('a"b')
-        statement = SqliteTemplate("SELECT 1 FROM {}").build(shard)
-        self.assertEqual(statement.text, 'SELECT 1 FROM "auth_activities_a""b"')
+        self.assertEqual(
+            self.dialects.sqlite.quote_name(shard), '"auth_activities_a""b"'
+        )
 
-    def test_a_nul_in_the_key_of_a_shard_is_refused(self) -> None:
+    async def test_a_nul_in_the_key_of_a_shard_is_refused(self) -> None:
         shard = AuthActivitiesTable().get_shard("a\0b")
-        with self.assertRaises(SqlStatementError):
-            SqliteTemplate("SELECT 1 FROM {}").build(shard)
+        with self.assertRaises(SqlStatementError) as caught:
+            self.dialects.sqlite.quote_name(shard)
+        self.assertIs(caught.exception.sql, shard)
 
 
 class SpaceTestCase(unittest.TestCase):
@@ -655,8 +693,9 @@ class ProjectSchemaTestCase(ProjectTestCase):
 
     async def test_an_application_reads_the_column_it_added(self) -> None:
         profiles = self.app.sql.schema.auth.profiles
-        statement = SqliteTemplate("SELECT {} FROM {}").build(profiles.locale, profiles)
-        self.assertEqual(statement.text, 'SELECT "locale" FROM "users"')
+        queries = self.app.sql.databases.default.queries
+        self.assertEqual(queries.quote_name(profiles.locale), '"locale"')
+        self.assertEqual(queries.quote_name(profiles), '"users"')
 
 
 class QueriesOfAnAddonTestCase(ProjectTestCase):
@@ -666,35 +705,40 @@ class QueriesOfAnAddonTestCase(ProjectTestCase):
     async def test_the_queries_of_an_addon_take_the_names_of_its_tables(
         self,
     ) -> None:
+        queries = self.auth.sql.databases.default.queries
         rows = await fetch(
             self.auth,
-            find_name(self.auth, "1"),
-            SqliteTemplate("CREATE TABLE auth_profiles (uid TEXT, name TEXT)").build(),
-            SqliteTemplate("INSERT INTO auth_profiles VALUES ({}, {})").build(
-                "1", "bee"
+            find_name(queries, self.auth, "1"),
+            BoundStatement(text="CREATE TABLE auth_profiles (uid TEXT, name TEXT)"),
+            BoundStatement(
+                text="INSERT INTO auth_profiles VALUES (?, ?)", values=("1", "bee")
             ),
         )
         self.assertEqual(rows, [("bee",)])
 
     async def test_the_queries_of_an_addon_follow_a_renaming(self) -> None:
         space = self.app.sql.schema.auth
-        create = (
-            SqliteTemplate(
-                "CREATE TABLE users (uid TEXT, login TEXT, locale TEXT)"
-            ).build(),
-            SqliteTemplate(
-                "CREATE TABLE auth_sessions (uid TEXT, profile_uid TEXT)"
-            ).build(),
-            SqliteTemplate("INSERT INTO users VALUES ({}, {}, {})").build(
-                "1", "bee", "en"
+        queries = self.app.sql.databases.default.queries
+        create: tuple[BoundStatement[t.Any], ...] = (
+            BoundStatement(
+                text="CREATE TABLE users (uid TEXT, login TEXT, locale TEXT)"
             ),
-            SqliteTemplate("INSERT INTO auth_sessions VALUES ({}, {})").build("s", "1"),
+            BoundStatement(
+                text="CREATE TABLE auth_sessions (uid TEXT, profile_uid TEXT)"
+            ),
+            BoundStatement(
+                text="INSERT INTO users VALUES (?, ?, ?)", values=("1", "bee", "en")
+            ),
+            BoundStatement(
+                text="INSERT INTO auth_sessions VALUES (?, ?)", values=("s", "1")
+            ),
         )
         self.assertEqual(
-            await fetch(self.app, find_name(self.app, "1"), *create), [("bee",)]
+            await fetch(self.app, find_name(queries, self.app, "1"), *create),
+            [("bee",)],
         )
         joined = join_names(
-            space.profiles.name, space.sessions.fk_profile(), space.profiles
+            queries, space.profiles.name, space.sessions.fk_profile(), space.profiles
         )
         self.assertEqual(await fetch(self.app, joined), [("bee",)])
 
@@ -704,32 +748,39 @@ class QueriesOfAnAddonTestCase(ProjectTestCase):
             (self.app, "log_202612"),
         ):
             with self.subTest(table):
+                queries = project.sql.databases.default.queries
                 activities = project.sql.schema.auth.activities.get_shard("202612")
+                quote = queries.quote_name
                 rows = await fetch(
                     project,
-                    list_actors(project, "202612"),
-                    SqliteTemplate("CREATE TABLE {} (uid TEXT, who TEXT)").build(
-                        activities
+                    list_actors(queries, project, "202612"),
+                    BoundStatement(
+                        text=f"CREATE TABLE {quote(activities)} (uid TEXT, who TEXT)"
                     ),
-                    SqliteTemplate("INSERT INTO {} VALUES ({}, {})").build(
-                        activities, "1", "bee"
+                    BoundStatement(
+                        text=f"INSERT INTO {quote(activities)} VALUES (?, ?)",
+                        values=("1", "bee"),
                     ),
                 )
                 self.assertEqual(rows, [("bee",)])
 
     async def test_a_table_is_joined_with_itself_by_its_reference(self) -> None:
         categories = self.app.sql.schema.shop.categories
+        queries = self.app.sql.databases.default.queries
         rows = await fetch(
             self.app,
-            list_parents(categories.title, categories.fk_parent(), categories),
-            SqliteTemplate(
-                "CREATE TABLE shop_categories (uid TEXT, parent_uid TEXT, title TEXT)"
-            ).build(),
-            SqliteTemplate("INSERT INTO shop_categories VALUES ({}, {}, {})").build(
-                "1", None, "root"
+            list_parents(queries, categories.title, categories.fk_parent(), categories),
+            BoundStatement(
+                text="CREATE TABLE shop_categories"
+                " (uid TEXT, parent_uid TEXT, title TEXT)"
             ),
-            SqliteTemplate("INSERT INTO shop_categories VALUES ({}, {}, {})").build(
-                "2", "1", "leaf"
+            BoundStatement(
+                text="INSERT INTO shop_categories VALUES (?, ?, ?)",
+                values=("1", None, "root"),
+            ),
+            BoundStatement(
+                text="INSERT INTO shop_categories VALUES (?, ?, ?)",
+                values=("2", "1", "leaf"),
             ),
         )
         self.assertEqual(rows, [("root",)])
@@ -738,7 +789,9 @@ class QueriesOfAnAddonTestCase(ProjectTestCase):
 # What mypy takes and refuses, checked by `make lint`: never called. Each
 # `type: ignore` is a line that must be an error, else mypy reports the ignore
 # unused. Inside the function: the wrong space would not be made at run time.
-def check_types(project: AuthProject, app: AppProject) -> None:
+def check_types(
+    project: AuthProject, app: AppProject, queries: SqliteQueriesUnit
+) -> None:
     space = project.sql.schema.auth
     profiles = space.profiles
     orders = app.sql.schema.shop.orders
@@ -751,7 +804,7 @@ def check_types(project: AuthProject, app: AppProject) -> None:
     t.assert_type(app.sql.schema.auth.profiles.locale, BoundSqlColumn)
 
     # of no shard at run time alone: mypy takes it
-    SqliteTemplate("SELECT 1 FROM {}").build(space.activities)
+    queries.quote_name(space.activities)
     t.assert_type(space.activities.get_shard("1"), AuthActivitiesTable)
     shard = app.sql.schema.auth.activities.get_shard("1")
     t.assert_type(shard, AppActivitiesTable)
@@ -776,14 +829,15 @@ def check_types(project: AuthProject, app: AppProject) -> None:
 
     fk = space.sessions.fk_profile()
     name = profiles.name
-    join_names(name, fk, orders)  # type: ignore[misc]
-    join_names(name, space.sessions.profile_uid, profiles)  # type: ignore[arg-type]
-    list_parents(name, fk, space.sessions)  # type: ignore[misc]
+    join_names(queries, name, fk, orders)  # type: ignore[misc]
+    join_names(
+        queries, name, space.sessions.profile_uid, profiles  # type: ignore[arg-type]
+    )
+    list_parents(queries, name, fk, space.sessions)  # type: ignore[misc]
     space.sessions.fk_prof()  # type: ignore[attr-defined]
 
     profiles.name = profiles.uid  # type: ignore[assignment]
-    template: SqliteTemplate = SqliteTemplate("SELECT {}")
-    template.build(AuthProfilesTable.uid)  # type: ignore[arg-type]
-    template.build(profiles.locale)  # type: ignore[attr-defined]
+    queries.quote_name(AuthProfilesTable.uid)  # type: ignore[arg-type]
+    queries.quote_name(profiles.locale)  # type: ignore[attr-defined]
     orders.status  # type: ignore[attr-defined]
-    template.build(project.sql.schema.auth)  # type: ignore[arg-type]
+    queries.quote_name(project.sql.schema.auth)  # type: ignore[arg-type]

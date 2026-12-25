@@ -9,8 +9,8 @@ import contextlib
 import typing as t
 from collections.abc import AsyncGenerator, AsyncIterator
 
-from ..data import Statement
 from ..errors import SqlStatementError
+from ..statements import BoundStatement
 
 if t.TYPE_CHECKING:
     from .base import BaseSqlDatabase
@@ -20,8 +20,9 @@ class BaseSqlRunner[ConnectionType, DialectType]:
     """
     Runs the statements of a block on the connection the block holds alone,
     by the hooks of its database, their errors translated. It takes a
-    :class:`~ingot_sql.sql.Statement` of the dialect of the database, as the
-    ``BaseSqlTemplate`` of its backend builds it. While the rows of
+    :class:`~ingot_sql.sql.BoundStatement` of the dialect of the database, a
+    subclass of it too, never a :class:`~ingot_sql.sql.Statement`, which
+    ``bind`` makes one of, nor a ``str``. While the rows of
     :meth:`fetch_all` are read, no other statement runs: a connection of MySQL
     reads one result at a time.
     """
@@ -40,7 +41,7 @@ class BaseSqlRunner[ConnectionType, DialectType]:
         """The connection of the driver, as it is, typed by the backend."""
         return self._connection
 
-    async def execute(self, statement: Statement[DialectType, t.Any]) -> int:
+    async def execute(self, statement: BoundStatement[DialectType]) -> int:
         """
         Runs a statement: the rows it changed, as the driver counts them; -1
         for a statement that tells none.
@@ -50,20 +51,21 @@ class BaseSqlRunner[ConnectionType, DialectType]:
             return await self._database._execute(self._connection, statement)
 
     @contextlib.asynccontextmanager
-    async def fetch_all[RowType](
-        self, statement: Statement[DialectType, RowType]
-    ) -> AsyncIterator[AsyncIterator[RowType]]:
+    async def fetch_all(
+        self, statement: BoundStatement[DialectType]
+    ) -> AsyncIterator[AsyncIterator[tuple[t.Any, ...]]]:
         """
         The rows of a query, read as they come, a batch of the driver held at
         a time; the cursor closed when the block ends, read to the end or
-        left by ``break``. A list or an aggregate is the caller's::
+        left by ``break``. A list or an aggregate is the caller's. A row is a
+        tuple, its shape known to the code that wrote the text::
 
-            users: BaseSqlTemplate[DialectType, tuple[str, int]]
-            users = db.queries.create_template("SELECT name, age FROM users")
-            query = users.build()
-            async with tx.fetch_all(query) as rows:
+            async with tx.fetch_all(users.bind()) as rows:
                 async for name, age in rows:
                     ...
+
+        Values not matching the text are refused by the driver at the first
+        row read, not when the block is entered.
         """
         self._check_not_reading(statement)
         rows = self._database._fetch_all(self._connection, statement)
@@ -75,27 +77,25 @@ class BaseSqlRunner[ConnectionType, DialectType]:
             with self._database._translating():
                 await rows.aclose()
 
-    async def fetch_one[RowType](
-        self, statement: Statement[DialectType, RowType]
-    ) -> RowType | None:
+    async def fetch_one(
+        self, statement: BoundStatement[DialectType]
+    ) -> tuple[t.Any, ...] | None:
         """The first row of a query, or none."""
         self._check_not_reading(statement)
         with self._database._translating():
-            row = await self._database._fetch_one(self._connection, statement)
-        # the type of the row is the promise of the author of the query
-        return t.cast(RowType | None, row)
+            return await self._database._fetch_one(self._connection, statement)
 
-    def _check_not_reading(self, statement: Statement[DialectType, t.Any]) -> None:
+    def _check_not_reading(self, statement: BoundStatement[DialectType]) -> None:
         if self._is_reading:
             raise SqlStatementError.for_statement(
                 "a statement while rows are read", statement
             )
 
-    async def _read[RowType](
+    async def _read(
         self,
         rows: AsyncGenerator[tuple[t.Any, ...]],
-        statement: Statement[DialectType, RowType],
-    ) -> AsyncIterator[RowType]:
+        statement: BoundStatement[DialectType],
+    ) -> AsyncIterator[tuple[t.Any, ...]]:
         while True:
             if not self._is_reading:
                 raise SqlStatementError.for_statement(
@@ -105,7 +105,7 @@ class BaseSqlRunner[ConnectionType, DialectType]:
                 row = await anext(rows, None)
             if row is None:
                 return
-            yield t.cast(RowType, row)
+            yield row
 
 
 class SqlTransaction[ConnectionType, DialectType](
