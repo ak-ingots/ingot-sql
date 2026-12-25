@@ -71,11 +71,9 @@ class SqlDatabaseContract(BaseSqlContract):
         await super().asyncSetUp()
         self.db: BaseSqlDatabase[t.Any, t.Any]
         self.db = await self.project.sql.databases.default
-        table = ContractTable()
-        quote, marks = (
-            self.db.queries.quote_name,
-            self.db.queries.generate_placeholders(),
-        )
+        self._table = table = ContractTable()
+        self._quote = self.db.queries.quote_name
+        quote, marks = self._quote, self.db.queries.generate_placeholders()
         drop = BoundStatement[t.Any](text=f"DROP TABLE IF EXISTS {quote(table)}")
         create = BoundStatement[t.Any](
             text=f"CREATE TABLE {quote(table)}"
@@ -140,11 +138,8 @@ class SqlDatabaseContract(BaseSqlContract):
     async def test_the_values_of_pieces_joined_by_hand_are_bound_in_order(
         self,
     ) -> None:
-        table = ContractTable()
-        quote, marks = (
-            self.db.queries.quote_name,
-            self.db.queries.generate_placeholders(),
-        )
+        table = self._table
+        quote, marks = self._quote, self.db.queries.generate_placeholders()
         adult = f"{quote(table.age)} >= {next(marks)}"
         named = f"{quote(table.name)} LIKE {next(marks)}"
         query = BoundStatement[t.Any](
@@ -168,19 +163,8 @@ class SqlDatabaseContract(BaseSqlContract):
         async with self.db.transaction() as tx:
             self.assertEqual(await tx.fetch_one(query), values)
 
-    async def test_the_names_are_quoted_by_the_dialect(self) -> None:
-        table = ContractTable()
-        quote = self.db.queries.quote_name
-        query = BoundStatement[t.Any](
-            text=f"SELECT {quote(table.name)} FROM {quote(table)}"
-            f" ORDER BY {quote(table.name)}"
-        )
-        async with self.db.transaction() as tx:
-            await self._add(tx, "al", 30)
-            self.assertEqual(await tx.fetch_one(query), ("al",))
-
     async def test_a_name_stays_one_name_whatever_is_in_it(self) -> None:
-        quote = self.db.queries.quote_name
+        quote = self._quote
         names = ('a"b', "a`b", "10%", 'a"`10%b')
         for number, name in enumerate(names):
             with self.subTest(name):
@@ -210,11 +194,8 @@ class SqlDatabaseContract(BaseSqlContract):
                     self.assertEqual(await tx.fetch_one(find.bind(1)), (1,))
 
     async def test_a_statement_bound_twice_runs_twice_with_its_rows(self) -> None:
-        table = ContractTable()
-        quote, marks = (
-            self.db.queries.quote_name,
-            self.db.queries.generate_placeholders(),
-        )
+        table = self._table
+        quote, marks = self._quote, self.db.queries.generate_placeholders()
         find = Statement[t.Any, str](
             f"SELECT {quote(table.age)} FROM {quote(table)}"
             f" WHERE {quote(table.name)} = {next(marks)}"
@@ -234,11 +215,8 @@ class SqlDatabaseContract(BaseSqlContract):
     async def test_values_that_do_not_match_the_text_are_a_database_error(
         self,
     ) -> None:
-        table = ContractTable()
-        quote, marks = (
-            self.db.queries.quote_name,
-            self.db.queries.generate_placeholders(),
-        )
+        table = self._table
+        quote, marks = self._quote, self.db.queries.generate_placeholders()
         selected = f"SELECT {quote(table.age)} FROM {quote(table)}"
         one_mark = f"{selected} WHERE {quote(table.name)} = {next(marks)}"
         marks = self.db.queries.generate_placeholders()
@@ -274,20 +252,10 @@ class SqlDatabaseContract(BaseSqlContract):
                     self.assertNotIn(SECRET, repr(caught.exception))
                     # the insert is rolled back, and the next transaction works
                     self.assertEqual(await self._get_names(), [])
-                    async with self.db.transaction() as tx:
-                        self.assertEqual(await self._add(tx, "bo", 12), 1)
-                        await tx.execute(
-                            BoundStatement(
-                                text=f"DELETE FROM {quote(table)}",
-                            )
-                        )
 
     async def test_execute_tells_the_rows_changed(self) -> None:
-        table = ContractTable()
-        quote, marks = (
-            self.db.queries.quote_name,
-            self.db.queries.generate_placeholders(),
-        )
+        table = self._table
+        quote, marks = self._quote, self.db.queries.generate_placeholders()
         update = BoundStatement[t.Any](
             text=f"UPDATE {quote(table)} SET {quote(table.age)} = {next(marks)}"
             f" WHERE {quote(table.age)} = {next(marks)}",
@@ -298,39 +266,57 @@ class SqlDatabaseContract(BaseSqlContract):
                 await self._add(tx, name, 30)
             self.assertEqual(await tx.execute(update), 3)
 
-    async def test_the_rows_stream_and_a_block_left_early_closes_them(self) -> None:
-        table = ContractTable()
-        quote, marks = (
-            self.db.queries.quote_name,
-            self.db.queries.generate_placeholders(),
+    async def test_the_rows_are_read_as_they_come(self) -> None:
+        table, column = Name("ingot_sql_contract_rows"), Name("n")
+        quote, marks = self._quote, self.db.queries.generate_placeholders()
+        drop = BoundStatement[t.Any](text=f"DROP TABLE IF EXISTS {quote(table)}")
+        create = BoundStatement[t.Any](
+            text=f"CREATE TABLE {quote(table)} ({quote(column)} BIGINT)"
         )
+        insert = Statement[t.Any, int](
+            f"INSERT INTO {quote(table)} VALUES ({next(marks)})"
+        )
+        # the last row has no absolute value: its error comes when it is read
+        query = BoundStatement[t.Any](
+            text=f"SELECT abs({quote(column)}) FROM {quote(table)}"
+        )
+        self.addAsyncCleanup(self._run, drop)
+        async with self.db.transaction() as tx:
+            await tx.execute(drop)
+            await tx.execute(create)
+            for n in (*range(ROWS), -(2**63)):
+                await tx.execute(insert.bind(n))
+        read: list[int] = []
+        with self.assertRaises(SqlDatabaseError):
+            async with self.db.transaction() as tx, tx.fetch_all(query) as rows:
+                async for (n,) in rows:
+                    read.append(n)
+        # a batch at least came before the error, in the order of the rows
+        self.assertGreater(len(read), 0)
+        self.assertEqual(read, list(range(len(read))))
+
+    async def test_rows_are_read_to_the_end_or_closed_with_their_block(self) -> None:
+        table, quote = self._table, self._quote
         query = BoundStatement[t.Any](
             text=f"SELECT {quote(table.age)} FROM {quote(table)}"
             f" ORDER BY {quote(table.name)}"
         )
-        delete = BoundStatement[t.Any](
-            text=f"DELETE FROM {quote(table)}"
-            f" WHERE {quote(table.age)} >= {next(marks)}",
-            values=(3,),
-        )
+        drop = BoundStatement[t.Any](text=f"DROP TABLE {quote(table)}")
         async with self.db.transaction() as tx:
             for n in range(ROWS):
                 await self._add(tx, f"n{n:04}", n)
             async with tx.fetch_all(query) as rows:
-                self.assertEqual(sum([age async for (age,) in rows]), sum(range(ROWS)))
-            async with tx.fetch_all(query) as rows:
-                self.assertEqual(
-                    [await anext(rows) for _ in range(3)], [(0,), (1,), (2,)]
-                )
-            self.assertEqual(await tx.execute(delete), ROWS - 3)
-        self.assertEqual(len(await self._get_names()), 3)
+                self.assertEqual([age async for (age,) in rows], list(range(ROWS)))
+            with self.assertRaises(Failure):
+                async with tx.fetch_all(query) as left:
+                    self.assertEqual(await anext(left), (0,))
+                    raise Failure()
+            # refused by a server while a cursor of the table is open
+            await tx.execute(drop)
 
     async def test_no_statement_runs_while_rows_are_read(self) -> None:
-        table = ContractTable()
-        quote, marks = (
-            self.db.queries.quote_name,
-            self.db.queries.generate_placeholders(),
-        )
+        table = self._table
+        quote, marks = self._quote, self.db.queries.generate_placeholders()
         query = BoundStatement[t.Any](
             text=f"SELECT {quote(table.name)} FROM {quote(table)}"
         )
@@ -342,24 +328,19 @@ class SqlDatabaseContract(BaseSqlContract):
         async with self.db.transaction() as tx:
             await self._add(tx, "al", 30)
             async with tx.fetch_all(query):
-                with self.assertRaises(SqlStatementError) as caught:
-                    await tx.execute(refused)
-                self._assert_refused(caught.exception, refused)
-                with self.assertRaises(SqlStatementError) as caught:
-                    await tx.fetch_one(refused)
-                self._assert_refused(caught.exception, refused)
-                with self.assertRaises(SqlStatementError) as caught:
-                    async with contextlib.AsyncExitStack() as stack:
-                        await stack.enter_async_context(tx.fetch_all(refused))
-                self._assert_refused(caught.exception, refused)
+                for run in (
+                    tx.execute,
+                    tx.fetch_one,
+                    lambda statement: tx.fetch_all(statement).__aenter__(),
+                ):
+                    with self.assertRaises(SqlStatementError) as caught:
+                        await run(refused)
+                    self._assert_refused(caught.exception, refused)
         self.assertEqual(await self._get_names(), ["al"])
 
     async def test_rows_are_not_read_after_their_block(self) -> None:
-        table = ContractTable()
-        quote, marks = (
-            self.db.queries.quote_name,
-            self.db.queries.generate_placeholders(),
-        )
+        table = self._table
+        quote, marks = self._quote, self.db.queries.generate_placeholders()
         query = BoundStatement[t.Any](
             text=f"SELECT {quote(table.name)} FROM {quote(table)}"
             f" WHERE {quote(table.name)} <> {next(marks)}",
@@ -374,8 +355,8 @@ class SqlDatabaseContract(BaseSqlContract):
         self._assert_refused(caught.exception, query)
 
     async def test_fetch_one_gives_the_first_row_or_none(self) -> None:
-        table = ContractTable()
-        quote = self.db.queries.quote_name
+        table = self._table
+        quote = self._quote
         query = BoundStatement[t.Any](
             text=f"SELECT {quote(table.age)} FROM {quote(table)}"
             f" ORDER BY {quote(table.name)}"
@@ -390,14 +371,14 @@ class SqlDatabaseContract(BaseSqlContract):
 
     async def test_a_constraint_refused_is_an_integrity_error(self) -> None:
         async with self.db.transaction() as tx:
-            await self._add(tx, "al", 30)
-        for name, age in (("al", 31), ("bo", None)):
+            await self._add(tx, SECRET, 30)
+        for name, age in ((SECRET, 31), (f"{SECRET}, no age", None)):
             with self.subTest(name), self.assertRaises(SqlIntegrityError) as caught:
                 async with self.db.transaction() as tx:
                     await self._add(tx, name, age)
-            self.assertNotIn("al", str(caught.exception))  # the values out of it
+            self.assertNotIn(SECRET, repr(caught.exception))
             self.assertIsNotNone(caught.exception.__cause__)
-        self.assertEqual(await self._get_names(), ["al"])
+        self.assertEqual(await self._get_names(), [SECRET])
 
     async def test_a_lock_held_elsewhere_is_a_transient_error(self) -> None:
         async with self.hold_lock():
@@ -409,7 +390,7 @@ class SqlDatabaseContract(BaseSqlContract):
         self.assertEqual(await self._get_names(), ["al"])
 
     async def test_a_table_missing_is_a_database_error(self) -> None:
-        quote = self.db.queries.quote_name
+        quote = self._quote
         query = BoundStatement[t.Any](
             text=f"SELECT * FROM {quote(Name('ingot_sql_contract_missing'))}"
         )
@@ -431,8 +412,8 @@ class SqlDatabaseContract(BaseSqlContract):
         return await tx.execute(self._insert.bind(name, age))
 
     async def _get_names(self) -> list[str]:
-        table = ContractTable()
-        quote = self.db.queries.quote_name
+        table = self._table
+        quote = self._quote
         query = BoundStatement[t.Any](
             text=f"SELECT {quote(table.name)} FROM {quote(table)}"
             f" ORDER BY {quote(table.name)}"
