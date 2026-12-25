@@ -8,7 +8,7 @@ __all__ = ("BoundSqlColumn", "SqlColumn")
 
 import typing as t
 
-from ..data import SqlName
+from .names import BaseSqlName
 
 if t.TYPE_CHECKING:
     from .tables import SqlTable
@@ -41,14 +41,14 @@ class SqlColumn:
         raise AttributeError(f"{table.tbl_name}: a column is read only")
 
 
-class BoundSqlColumn(SqlName):
+class BoundSqlColumn(BaseSqlName):
     """
     A column of a table, what a statement takes: made anew at each access,
     equal by its table and name.
     """
 
     def __init__(self, name: str, table: "SqlTable") -> None:
-        super().__init__(name)
+        self._name = name
         self._table = table
 
     @t.override
@@ -60,6 +60,10 @@ class BoundSqlColumn(SqlName):
     @t.override
     def __hash__(self) -> int:
         return hash((self._table, self._name))
+
+    @t.override
+    def get_name(self) -> str:
+        return self._name
 
     def get_table(self) -> "SqlTable":
         return self._table

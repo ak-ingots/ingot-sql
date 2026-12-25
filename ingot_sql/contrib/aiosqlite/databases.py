@@ -17,12 +17,12 @@ import aiosqlite
 from ingots.puer import Slot
 
 from ingot_sql.sql import (
+    BoundStatement,
     SqlDatabaseError,
     SqlError,
     SqlIntegrityError,
     SqlTransientError,
     SqlUnit,
-    Statement,
 )
 from ingot_sql.sql.databases import BaseSqlDatabase, SqlDatabasesUnit
 
@@ -110,7 +110,7 @@ class SqliteDatabase(BaseSqlDatabase[aiosqlite.Connection, Sqlite]):
 
     @t.override
     async def _execute(
-        self, connection: aiosqlite.Connection, statement: Statement[Sqlite, t.Any]
+        self, connection: aiosqlite.Connection, statement: BoundStatement[Sqlite]
     ) -> int:
         try:
             async with connection.execute(statement.text, statement.values) as cursor:
@@ -122,7 +122,7 @@ class SqliteDatabase(BaseSqlDatabase[aiosqlite.Connection, Sqlite]):
 
     @t.override
     async def _fetch_all(
-        self, connection: aiosqlite.Connection, statement: Statement[Sqlite, t.Any]
+        self, connection: aiosqlite.Connection, statement: BoundStatement[Sqlite]
     ) -> AsyncGenerator[tuple[t.Any, ...]]:
         try:
             async with connection.execute(statement.text, statement.values) as cursor:
@@ -135,7 +135,7 @@ class SqliteDatabase(BaseSqlDatabase[aiosqlite.Connection, Sqlite]):
 
     @t.override
     async def _fetch_one(
-        self, connection: aiosqlite.Connection, statement: Statement[Sqlite, t.Any]
+        self, connection: aiosqlite.Connection, statement: BoundStatement[Sqlite]
     ) -> tuple[t.Any, ...] | None:
         try:
             async with connection.execute(statement.text, statement.values) as cursor:

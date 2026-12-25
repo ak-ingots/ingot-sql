@@ -11,8 +11,8 @@ from collections.abc import AsyncGenerator, AsyncIterator, Iterator
 
 from ingots.puer import Component, Unit
 
-from ..data import Statement
 from ..errors import SqlDatabaseError, SqlError
+from ..statements import BoundStatement
 from .runners import SqlTransaction
 
 if t.TYPE_CHECKING:
@@ -32,10 +32,8 @@ class BaseSqlDatabase[ConnectionType, DialectType](Unit, Component):
     any component; its queries need no await::
 
         db = await self.project.sql.databases.default
-        insert = db.queries.create_template("INSERT INTO users VALUES ({}, {})")
-        statement = insert.build(name, age)
         async with db.transaction() as tx:
-            await tx.execute(statement)
+            await tx.execute(insert.bind(name, age))  # a Statement, made once
 
     The base holds the pool: :meth:`_get_pool_size` connections opened by
     :meth:`_connect` when configured, each to one block at a time, one not
@@ -196,7 +194,7 @@ class BaseSqlDatabase[ConnectionType, DialectType](Unit, Component):
 
     @abc.abstractmethod
     async def _execute(
-        self, connection: ConnectionType, statement: Statement[DialectType, t.Any]
+        self, connection: ConnectionType, statement: BoundStatement[DialectType]
     ) -> int:
         """
         Runs a statement: the rows it changed, -1 if it tells none. Cancelled,
@@ -206,7 +204,7 @@ class BaseSqlDatabase[ConnectionType, DialectType](Unit, Component):
 
     @abc.abstractmethod
     def _fetch_all(
-        self, connection: ConnectionType, statement: Statement[DialectType, t.Any]
+        self, connection: ConnectionType, statement: BoundStatement[DialectType]
     ) -> AsyncGenerator[tuple[t.Any, ...]]:
         """
         The rows of a query, an asynchronous generator reading a batch at a
@@ -216,7 +214,7 @@ class BaseSqlDatabase[ConnectionType, DialectType](Unit, Component):
 
     @abc.abstractmethod
     async def _fetch_one(
-        self, connection: ConnectionType, statement: Statement[DialectType, t.Any]
+        self, connection: ConnectionType, statement: BoundStatement[DialectType]
     ) -> tuple[t.Any, ...] | None:
         """
         The first row of a query, or none, the cursor closed: the cheapest

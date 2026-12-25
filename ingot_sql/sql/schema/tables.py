@@ -8,10 +8,10 @@ __all__ = ("SqlShardedTable", "SqlTable")
 import typing as t
 from collections.abc import Iterator
 
-from ..data import BaseSqlName
 from ..errors import SqlStatementError
 from .columns import BoundSqlColumn, SqlColumn
 from .foreign_keys import SqlForeignKey
+from .names import BaseSqlName
 
 
 class SqlTable(BaseSqlName):
@@ -97,7 +97,7 @@ class SqlShardedTable(SqlTable):
     def get_name(self) -> str:
         """:raises SqlStatementError: the table is of no shard."""
         if self._shard is None:
-            raise SqlStatementError.for_table(f"{self.tbl_name}: of no shard", self)
+            raise SqlStatementError.for_name(f"{self.tbl_name}: of no shard", self)
         return f"{self.tbl_name}_{self._shard}"
 
     @t.final

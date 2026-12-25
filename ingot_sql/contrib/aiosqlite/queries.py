@@ -1,13 +1,14 @@
 """
-The dialect of SQLite: its marker, its statements, its ``BaseSqlTemplate`` and the unit
-of its queries.
+The dialect of SQLite: its marker, its statements and the unit of its queries.
 """
 
-__all__ = ("Sqlite", "SqliteQueriesUnit", "SqliteTemplate", "SqliteStatement")
+__all__ = ("Sqlite", "SqliteQueriesUnit", "SqliteStatement")
 
+import itertools
 import typing as t
+from collections.abc import Iterator
 
-from ingot_sql.sql import BaseSqlTemplate, Statement
+from ingot_sql.sql import Statement
 from ingot_sql.sql.queries import BaseSqlQueriesUnit
 
 
@@ -15,30 +16,20 @@ class Sqlite:
     """The marker of the dialect of SQLite, for mypy alone."""
 
 
-type SqliteStatement[RowType = tuple[t.Any, ...]] = Statement[Sqlite, RowType]
-
-
-class SqliteTemplate[RowType = tuple[t.Any, ...]](BaseSqlTemplate[Sqlite, RowType]):
-    """A template of SQLite, its placeholder ``?``."""
-
-    # ``[`` quotes a name; ``?``, ``:a``, ``@a`` and ``#a`` are placeholders
-    FORBIDDEN = (*BaseSqlTemplate.FORBIDDEN, "[", "?", ":", "@", "#")
-
-    @t.override
-    def _get_placeholder(self) -> str:
-        return "?"
-
-    @t.override
-    def _quote_name(self, name: str) -> str:
-        return '"' + name.replace('"', '""') + '"'
+type SqliteStatement[*ValuesType] = Statement[Sqlite, *ValuesType]
 
 
 class SqliteQueriesUnit(BaseSqlQueriesUnit[Sqlite]):
     """
     The queries of SQLite, ``db.queries`` of a
-    :class:`~ingot_sql.contrib.aiosqlite.SqliteDatabase`.
+    :class:`~ingot_sql.contrib.aiosqlite.SqliteDatabase`: the mark ``?``, a name
+    in double quotes.
     """
 
     @t.override
-    def create_template(self, text: t.LiteralString) -> SqliteTemplate[t.Any]:
-        return SqliteTemplate(text)
+    def _generate_placeholders(self) -> Iterator[str]:
+        return itertools.repeat("?")
+
+    @t.override
+    def _quote_name(self, name: str) -> str:
+        return '"' + name.replace('"', '""') + '"'

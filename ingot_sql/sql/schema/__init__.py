@@ -23,6 +23,7 @@ a project::
 """
 
 __all__ = (
+    "BaseSqlName",
     "BoundSqlColumn",
     "SqlColumn",
     "SqlForeignKey",
@@ -37,6 +38,7 @@ from ingots.puer import Unit
 
 from .columns import BoundSqlColumn, SqlColumn
 from .foreign_keys import SqlForeignKey, sql_foreign_key
+from .names import BaseSqlName
 from .spaces import SqlSpace
 from .tables import SqlShardedTable, SqlTable
 

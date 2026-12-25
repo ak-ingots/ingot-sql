@@ -1,8 +1,9 @@
 """
 The README for consumers works as written: its files of an application
 (the Python blocks starting with ``# app/<path>``) make one, its commands
-(``uv run python -m app ...``) run it, and its table of configs lists the
-configs of the addon with their defaults (a secret's is not shown).
+(``uv run python -m app ...``) run it, the command ``statement`` runs a
+statement with a name holding a quote and shows it, and its table of configs
+lists the configs of the addon with their defaults (a secret's is not shown).
 """
 
 import os
@@ -47,16 +48,42 @@ class ReadmeTestCase(unittest.TestCase):
 
     def test_the_application_files_are_given(self) -> None:
         paths = [path for path, _ in FILE.findall(self.readme)]
-        self.assertEqual(paths, ["app/project.py", "app/__main__.py"])
-
-    def test_the_statements_are_built_before_they_are_run(self) -> None:
-        self.assertIn("queries.create_template(", self.readme)
-        self.assertIn(".build(", self.readme)
-        for removed in ("db.compile", "queries.sql.build", "SqlTemplateBuilder"):
-            self.assertNotIn(removed, self.readme)
-        self.assertNotRegex(
-            self.readme, r"tx\.(execute|fetch_one|fetch_all)\(BaseSqlTemplate\b"
+        self.assertEqual(
+            paths, ["app/project.py", "app/commands.py", "app/__main__.py"]
         )
+
+    def test_the_statement_command_shows_its_text_and_its_values_apart(self) -> None:
+        # the command runs the statements on SQLite in memory, with a name
+        # holding a quote, and prints these lines:
+        #   text: the SQL of its select, the names quoted by its queries unit
+        #   values: the values bound to it
+        #   name: the name read back
+        out = self.run_app("statement", "o'bee")
+        lines = {
+            line.split(": ", 1)[0]: line.split(": ", 1)[1]
+            for line in out.splitlines()
+            if ": " in line
+        }
+        self.assertEqual(
+            lines.keys() & {"text", "values", "name"}, {"text", "values", "name"}
+        )
+        self.assertRegex(lines["text"], r'"\w+"')
+        self.assertNotIn("o'bee", lines["text"])
+        self.assertIn("o'bee", lines["values"])
+        self.assertEqual(lines["name"], "o'bee")
+
+    def test_the_removed_names_of_this_slice_are_not_in_it(self) -> None:
+        for removed in (
+            "create_template",
+            "BaseSqlTemplate",
+            "SqliteTemplate",
+            "SqlValue",
+            "get_placeholder",
+            ".build(",
+        ):
+            with self.subTest(removed):
+                self.assertNotIn(removed, self.readme)
+        self.assertNotRegex(self.readme, r"(?<!Base)SqlName\b")
 
     def test_the_commands_run(self) -> None:
         commands = COMMAND.findall(self.readme)
