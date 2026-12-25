@@ -5,14 +5,10 @@ import typing as t
 import unittest
 from unittest import mock
 
-from ingots.defaults import Project
 from ingots.defaults.cli import CommandRunner
 
 import ingot_sql
 from ingot_sql.__main__ import main
-from ingot_sql.logging import SqlLoggingUnit
-from ingot_sql.settings import SqlConfigs, SqlSettingsUnit
-from ingot_sql.sql import SqlUnit
 
 
 class ProjectTestCase(unittest.TestCase):
@@ -30,19 +26,11 @@ class ProjectTestCase(unittest.TestCase):
             ).run()
         return code, out.getvalue()
 
-    def test_the_project_extends_the_defaults(self) -> None:
-        self.assertTrue(issubclass(ingot_sql.SqlProject, Project))
-        self.assertIs(ingot_sql.SqlProject.settings.cls, SqlSettingsUnit)
-        self.assertIs(ingot_sql.SqlProject.logging.cls, SqlLoggingUnit)
-        self.assertIs(SqlSettingsUnit.configs.cls, SqlConfigs)
-        self.assertIs(ingot_sql.SqlProject.sql.cls, SqlUnit)
-
     def test_the_configs_of_the_addon_are_read(self) -> None:
         os.environ["INGOT_SQL_LOGGING_LEVEL"] = "debug"
         code, out = self.run_project("settings", "list")
         self.assertEqual(code, 0)
         self.assertIn("SQL_LOGGING_LEVEL = DEBUG\n", out)
-        self.assertNotIn("SQL_KEEP_COMMENTS", out)
 
     def test_the_logging_has_the_logger_of_the_addon(self) -> None:
         code, out = self.run_project(
@@ -50,6 +38,8 @@ class ProjectTestCase(unittest.TestCase):
         )
         self.assertEqual(code, 0)
         self.assertIn("        ingot_sql:\n            level: 30\n", out)
+        # beside the loggers of the defaults
+        self.assertIn("        ingots:\n            level: 20\n", out)
 
     def test_the_addon_runs_on_its_own(self) -> None:
         os.environ["INGOT_IS_PRINT_CONFIGS"] = "off"

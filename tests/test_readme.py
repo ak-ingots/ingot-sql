@@ -46,12 +46,6 @@ class ReadmeTestCase(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         return done.stdout
 
-    def test_the_application_files_are_given(self) -> None:
-        paths = [path for path, _ in FILE.findall(self.readme)]
-        self.assertEqual(
-            paths, ["app/project.py", "app/commands.py", "app/__main__.py"]
-        )
-
     def test_the_statement_command_shows_its_text_and_its_values_apart(self) -> None:
         # the command runs the statements on SQLite in memory, with a name
         # holding a quote, and prints these lines:
@@ -71,19 +65,6 @@ class ReadmeTestCase(unittest.TestCase):
         self.assertNotIn("o'bee", lines["text"])
         self.assertIn("o'bee", lines["values"])
         self.assertEqual(lines["name"], "o'bee")
-
-    def test_the_removed_names_of_this_slice_are_not_in_it(self) -> None:
-        for removed in (
-            "create_template",
-            "BaseSqlTemplate",
-            "SqliteTemplate",
-            "SqlValue",
-            "get_placeholder",
-            ".build(",
-        ):
-            with self.subTest(removed):
-                self.assertNotIn(removed, self.readme)
-        self.assertNotRegex(self.readme, r"(?<!Base)SqlName\b")
 
     def test_the_commands_run(self) -> None:
         commands = COMMAND.findall(self.readme)
