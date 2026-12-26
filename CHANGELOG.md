@@ -5,6 +5,11 @@ ingot-sql is rewritten from scratch starting with 0.7.0; versions up to
 
 <!-- towncrier release notes start -->
 
+## [0.17.1] - 2026-12-26
+### Fixed
+- The test of `SqlDatabaseContract` that cancels a transaction at many moments failed now
+  and then on a server still at a `COMMIT` whose client had left.
+
 ## [0.17.0] - 2026-12-26
 ### Changed
 - For authors of backends: `_rollback` must hold when there is no transaction, since it is
