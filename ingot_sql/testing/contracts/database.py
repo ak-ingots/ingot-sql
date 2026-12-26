@@ -9,6 +9,7 @@ __all__ = ("SqlDatabaseContract",)
 import abc
 import asyncio
 import contextlib
+import time
 import typing as t
 
 from ingot_sql.sql import (
@@ -25,6 +26,7 @@ from ingot_sql.sql.schema import BaseSqlName, SqlColumn, SqlTable
 from .base import BaseSqlContract
 
 ROWS: t.Final = 250  # more than a batch of a driver, a hundred or so
+MOMENTS: t.Final = 40
 SECRET: t.Final = "s3cret"
 
 
@@ -118,6 +120,43 @@ class SqlDatabaseContract(BaseSqlContract):
         with self.assertRaises(asyncio.CancelledError):
             await task
         self.assertEqual(await self._get_names(), [])
+
+    async def test_a_cancellation_at_any_moment_leaves_no_transaction_open(
+        self,
+    ) -> None:
+        async def insert() -> None:
+            async with self.db.transaction() as tx:
+                await self._add(tx, "al", 30)
+
+        delete = BoundStatement[t.Any](text=f"DELETE FROM {self._quote(self._table)}")
+        start = time.perf_counter()
+        for _ in range(5):
+            await insert()
+            await self._run(delete)
+        whole = (time.perf_counter() - start) / 5
+        # spread over BEGIN, the insert and COMMIT, once or again soon after
+        for step in range(MOMENTS):
+            for turns in (None, step % 7):
+                with self.subTest(step=step, again=turns):
+                    task = asyncio.create_task(insert())
+                    until = time.perf_counter() + whole * step / MOMENTS
+                    while time.perf_counter() < until and not task.done():
+                        await asyncio.sleep(0)
+                    task.cancel()
+                    if turns is not None:
+                        for _ in range(turns):
+                            await asyncio.sleep(0)
+                        task.cancel()
+                    async with asyncio.timeout(20):
+                        await asyncio.wait({task})
+                        if not task.cancelled():
+                            self.assertIsNone(task.exception())
+                        # committed or not, every connection tells the same,
+                        # and a rollback on it takes nothing away
+                        seen = await self._get_names_of_each_connection()
+                        names = await self._get_names()
+                        self.assertEqual(seen, [names] * len(seen))
+                        await self._run(delete)
 
     async def test_a_transaction_holds_its_connection_alone(self) -> None:
         spans: list[tuple[float, float, object]] = []
@@ -420,6 +459,21 @@ class SqlDatabaseContract(BaseSqlContract):
         )
         async with self.db.transaction() as tx, tx.fetch_all(query) as rows:
             return [name async for (name,) in rows]
+
+    async def _get_names_of_each_connection(self) -> list[list[str]]:
+        seen: list[list[str]] = []
+        query = BoundStatement[t.Any](
+            text=f"SELECT {self._quote(self._table.name)}"
+            f" FROM {self._quote(self._table)}"
+        )
+        with contextlib.suppress(Failure):
+            async with contextlib.AsyncExitStack() as stack:
+                for _ in range(self.db._get_pool_size()):
+                    tx = await stack.enter_async_context(self.db.transaction())
+                    async with tx.fetch_all(query) as rows:
+                        seen.append([name async for (name,) in rows])
+                raise Failure()
+        return seen
 
     async def _run(self, statement: BoundStatement[t.Any]) -> None:
         async with self.db.transaction() as tx:

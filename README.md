@@ -218,6 +218,11 @@ back, quote and all.
 
 A transaction holds a connection of the pool alone; it commits when its
 block ends and rolls back when an exception, a cancellation too, leaves it.
+The rollback is waited for, 5 seconds at most, then the connection is closed,
+which on SQLite waits for the lock its last statement waits for. A
+cancellation, a timeout too, that comes within the commit leaves unknown
+whether it was done: before trying again, look, or write so that twice is as
+once.
 An error of a statement is caught around the block, never within it to go on:
 after one, PostgreSQL refuses the statements that follow and turns the commit
 into a rollback, with no error:

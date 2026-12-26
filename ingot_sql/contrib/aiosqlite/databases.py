@@ -105,8 +105,12 @@ class SqliteDatabase(BaseSqlDatabase[aiosqlite.Connection, Sqlite]):
 
     @t.override
     async def _rollback(self, connection: aiosqlite.Connection) -> None:
-        if connection.in_transaction:
+        # not asked before: a BEGIN cancelled may still wait for its thread
+        try:
             await connection.execute("ROLLBACK")
+        except sqlite3.OperationalError:
+            if connection.in_transaction:
+                raise
 
     @t.override
     async def _execute(

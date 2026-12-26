@@ -9,6 +9,7 @@ import tempfile
 import typing as t
 import unittest
 from collections.abc import AsyncIterator
+from unittest import mock
 
 import aiosqlite
 from ingots.puer import Slot
@@ -162,6 +163,8 @@ class MemoryTestCase(ProjectTestCase):
                 await tx.connection.close()
                 raise RuntimeError("the operation failed")
         self.assertIn("the rollback failed", logs.output[0])
+        async with asyncio.timeout(5), db.transaction() as tx:  # another one
+            self.assertEqual(await tx.fetch_one(ONE), (1,))
 
     async def test_a_value_the_driver_cannot_bind_is_a_database_error(
         self,
@@ -197,6 +200,9 @@ class FlakySqliteDatabase(DefaultSqliteDatabase):
     prepare_error: Exception | None = None
     begin_error: Exception | None = None
     close_error: Exception | None = None
+    close_delay: float = 0
+    commit_delay: float = 0
+    rollback_delay: float = 0
 
     @t.override
     def __init__(self) -> None:
@@ -225,8 +231,19 @@ class FlakySqliteDatabase(DefaultSqliteDatabase):
         await super()._begin(connection)
 
     @t.override
+    async def _commit(self, connection: aiosqlite.Connection) -> None:
+        await asyncio.sleep(self.commit_delay)
+        await super()._commit(connection)
+
+    @t.override
+    async def _rollback(self, connection: aiosqlite.Connection) -> None:
+        await asyncio.sleep(self.rollback_delay)
+        await super()._rollback(connection)
+
+    @t.override
     async def _close(self, connection: aiosqlite.Connection) -> None:
         await super()._close(connection)
+        await asyncio.sleep(self.close_delay)
         if self.close_error:
             raise self.close_error
 
@@ -315,6 +332,72 @@ class PoolTestCase(ProjectTestCase):
             self.assertEqual(await tx.fetch_one(ONE), (1,))
         async with db.transaction() as tx:
             self.assertIs(tx.connection, second)
+
+    async def test_a_cancellation_of_the_closing_keeps_the_place(self) -> None:
+        db = await self.get_db(self.flaky)
+        db.is_reusable, db.close_delay = False, 60
+        with self.assertRaises(TimeoutError):
+            async with asyncio.timeout(0.05), db.transaction():
+                pass
+        db.is_reusable, db.close_delay = True, 0
+        async with asyncio.timeout(5), db.transaction() as tx:
+            self.assertEqual(await tx.fetch_one(ONE), (1,))
+
+    async def test_a_commit_cancelled_is_rolled_back(self) -> None:
+        db = await self.get_db(self.flaky)
+        db.commit_delay = 60
+        with self.assertRaises(TimeoutError):
+            async with asyncio.timeout(0.05), db.transaction() as tx:
+                await tx.execute(BoundStatement(text="CREATE TABLE t (n INT)"))
+        db.commit_delay = 0
+        async with asyncio.timeout(5), db.transaction() as tx:
+            tables = BoundStatement[Sqlite](text="SELECT count(*) FROM sqlite_schema")
+            self.assertEqual(await tx.fetch_one(tables), (0,))
+
+    async def test_a_rollback_is_waited_for_whatever_the_cancellations(self) -> None:
+        db = await self.get_db(self.flaky)
+        taken: list[object] = []
+
+        async def fail() -> None:
+            async with db.transaction() as tx:
+                taken.append(tx.connection)
+                raise RuntimeError("the operation failed")
+
+        limit = "ingot_sql.sql.databases.base._ROLLBACK_TIMEOUT"
+        for cancellations in (0, 1, 3):
+            for delay, seconds, is_replaced in ((0.1, 5.0, False), (60, 0.1, True)):
+                with self.subTest(cancellations=cancellations, delay=delay):
+                    db.rollback_delay = delay
+                    with mock.patch(limit, seconds):
+                        task = asyncio.create_task(fail())
+                        for _ in range(cancellations):
+                            await asyncio.sleep(0.01)  # within the rollback
+                            task.cancel()
+                        with self.assertRaises(
+                            asyncio.CancelledError if cancellations else RuntimeError
+                        ):
+                            await asyncio.wait_for(task, 5)
+                    # no rollback goes on behind
+                    self.assertEqual(asyncio.all_tasks(), {asyncio.current_task()})
+                    db.rollback_delay = 0
+                    async with asyncio.timeout(5), db.transaction() as tx:
+                        self.assertEqual(tx.connection is not taken[-1], is_replaced)
+                        self.assertEqual(await tx.fetch_one(ONE), (1,))
+
+    async def test_a_connection_whose_rollback_is_refused_is_replaced(self) -> None:
+        db = await self.get_db(self.flaky)
+        with (
+            contextlib.ExitStack() as stack,
+            self.assertLogs("ingot_sql", "WARNING"),
+            self.assertRaises(RuntimeError),
+        ):
+            async with db.transaction() as tx:
+                first = tx.connection
+                refused = mock.AsyncMock(side_effect=sqlite3.OperationalError("I/O"))
+                stack.enter_context(mock.patch.object(first, "execute", refused))
+                raise RuntimeError("the operation failed")
+        async with asyncio.timeout(5), db.transaction() as tx:
+            self.assertIsNot(tx.connection, first)
 
     async def test_a_failure_to_open_again_keeps_the_place(self) -> None:
         db = await self.get_db(self.flaky)
