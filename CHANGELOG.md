@@ -5,6 +5,21 @@ ingot-sql is rewritten from scratch starting with 0.7.0; versions up to
 
 <!-- towncrier release notes start -->
 
+## [0.17.0] - 2026-12-26
+### Changed
+- For authors of backends: `_rollback` must hold when there is no transaction, since it is
+  called too after a `BEGIN` that failed and a `COMMIT` cancelled; one that raises there
+  loses its connection. `SqlDatabaseContract` cancels a transaction at many moments and
+  proves that none is left open.
+- Moved on to ingots 0.42.
+
+### Fixed
+- A cancellation within `BEGIN`, `COMMIT` or the rollback gave the connection back to the
+  pool within its transaction: SQLite in memory refused every transaction after it. What
+  was left open is now rolled back, within 5 seconds, or the connection is closed. A
+  cancellation while the pool closed a connection lost its place for good, and with none
+  left every transaction waited forever.
+
 ## [0.16.0] - 2026-12-25
 ### Changed
 - **Breaking:** a statement is a text made once and bound to the values of each call; the templates are gone, with no alias. From 0.15.0:
