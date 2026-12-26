@@ -8,6 +8,7 @@ import contextlib
 import logging
 import typing as t
 from collections.abc import AsyncGenerator, AsyncIterator, Iterator
+from dataclasses import dataclass
 
 from ingots.puer import Component, Unit
 
@@ -21,6 +22,18 @@ if t.TYPE_CHECKING:
     from ..queries import BaseSqlQueriesUnit
 
 logger = logging.getLogger(__name__)
+
+# the seconds a server gone silent holds a rollback, then the driver to cut it
+_ROLLBACK_TIMEOUT: t.Final = 5.0
+_CUT_TIMEOUT: t.Final = 1.0
+
+
+@dataclass(slots=True, kw_only=True)
+class Lease[ConnectionType]:
+    """Internal: a connection taken from the pool, and whether it is fit for it."""
+
+    connection: ConnectionType
+    is_fit: bool = True
 
 
 class BaseSqlDatabase[ConnectionType, DialectType](Unit, Component):
@@ -63,23 +76,21 @@ class BaseSqlDatabase[ConnectionType, DialectType](Unit, Component):
         A connection of the pool to the block alone, in a transaction:
         committed when the block ends, rolled back when an exception, a
         cancellation too, leaves it. A second transaction waits for a free
-        connection.
+        connection. One whose rollback fails, or takes more than 5 seconds, is
+        closed, not given back. A cancellation within COMMIT leaves unknown
+        whether the transaction was committed.
         """
-        async with contextlib.AsyncExitStack() as stack:
-            with self._translating():
-                connection = await stack.enter_async_context(self._acquire())
-                await self._begin(connection)
-            try:
-                yield SqlTransaction(self, connection)
-            except BaseException:
-                await self._roll_back_quietly(connection)
-                raise
+        async with self._acquire() as lease:
+            connection = lease.connection
             try:
                 with self._translating():
+                    await self._begin(connection)
+                yield SqlTransaction(self, connection)
+                with self._translating():
                     await self._commit(connection)
-            except SqlError:
-                # the connection goes back to the pool out of a transaction
-                await self._roll_back_quietly(connection)
+            except BaseException:
+                # BEGIN and COMMIT too: cancelled, they may be done all the same
+                await self._roll_back(lease)
                 raise
 
     @t.final
@@ -115,22 +126,27 @@ class BaseSqlDatabase[ConnectionType, DialectType](Unit, Component):
 
     @t.final
     @contextlib.asynccontextmanager
-    async def _acquire(self) -> AsyncIterator[ConnectionType]:
+    async def _acquire(self) -> AsyncIterator[Lease[ConnectionType]]:
         if self._is_shut_down:
             raise SqlDatabaseError.for_code(f"{self!r}: shut down", "")
         connection = await self._pool.get()
         if connection is None:
             try:
-                connection = await self._connect()
+                with self._translating():
+                    connection = await self._connect()
             except BaseException:
                 self._pool.put_nowait(None)
                 raise
+        lease = Lease(connection=connection)
         try:
-            yield connection
+            yield lease
         finally:
-            if self._is_shut_down or not self._is_reusable(connection):
-                await self._close_quietly(connection)
-                self._pool.put_nowait(None)
+            is_reusable = self._is_reusable(connection) and lease.is_fit
+            if self._is_shut_down or not is_reusable:
+                try:
+                    await self._close_quietly(connection)
+                finally:  # cancelled too, the place is kept
+                    self._pool.put_nowait(None)
             else:
                 self._pool.put_nowait(connection)
 
@@ -150,12 +166,39 @@ class BaseSqlDatabase[ConnectionType, DialectType](Unit, Component):
         except Exception:
             logger.warning("%r: a connection not closed", self, exc_info=True)
 
-    async def _roll_back_quietly(self, connection: ConnectionType) -> None:
+    async def _roll_back(self, lease: Lease[ConnectionType]) -> None:
+        # left in its transaction, the connection would give the next one what
+        # this one wrote: a cancellation does not cut the rollback, the limit does
+        lease.is_fit = False
+        loop = asyncio.get_running_loop()
+        until = loop.time() + _ROLLBACK_TIMEOUT
+        cancellation: asyncio.CancelledError | None = None
+        rollback = asyncio.ensure_future(self._roll_back_quietly(lease.connection))
+        try:
+            while not rollback.done() and (left := until - loop.time()) > 0:
+                try:
+                    await asyncio.wait({rollback}, timeout=left)
+                except asyncio.CancelledError as error:
+                    cancellation = error
+            if rollback.done():
+                lease.is_fit = rollback.result()
+            else:
+                logger.warning("%r: the rollback took too long", self)
+        finally:
+            if rollback.cancel():
+                # the driver sees its command cut before the connection closes
+                await asyncio.wait({rollback}, timeout=_CUT_TIMEOUT)
+        if cancellation is not None:
+            raise cancellation
+
+    async def _roll_back_quietly(self, connection: ConnectionType) -> bool:
         # an error of the rollback would hide the one that caused it
         try:
             await self._rollback(connection)
         except Exception:
             logger.warning("%r: the rollback failed", self, exc_info=True)
+            return False
+        return True
 
     @abc.abstractmethod
     def _get_pool_size(self) -> int:
@@ -190,6 +233,11 @@ class BaseSqlDatabase[ConnectionType, DialectType](Unit, Component):
 
     @abc.abstractmethod
     async def _rollback(self, connection: ConnectionType) -> None:
+        """
+        Rolls the transaction back, if there is one: after a BEGIN or a COMMIT
+        that failed or was cancelled there may be none. An error closes the
+        connection.
+        """
         raise NotImplementedError(f"{type(self).__qualname__}._rollback")
 
     @abc.abstractmethod
