@@ -124,21 +124,19 @@ class SqlDatabaseContract(BaseSqlContract):
     async def test_a_cancellation_at_any_moment_leaves_no_transaction_open(
         self,
     ) -> None:
-        async def insert() -> None:
+        async def insert(name: str) -> None:
             async with self.db.transaction() as tx:
-                await self._add(tx, "al", 30)
+                await self._add(tx, name, 30)
 
-        delete = BoundStatement[t.Any](text=f"DELETE FROM {self._quote(self._table)}")
         start = time.perf_counter()
-        for _ in range(5):
-            await insert()
-            await self._run(delete)
+        for i in range(5):
+            await insert(f"whole {i}")
         whole = (time.perf_counter() - start) / 5
         # spread over BEGIN, the insert and COMMIT, once or again soon after
         for step in range(MOMENTS):
             for turns in (None, step % 7):
                 with self.subTest(step=step, again=turns):
-                    task = asyncio.create_task(insert())
+                    task = asyncio.create_task(insert(f"{step} {turns}"))
                     until = time.perf_counter() + whole * step / MOMENTS
                     while time.perf_counter() < until and not task.done():
                         await asyncio.sleep(0)
@@ -151,12 +149,13 @@ class SqlDatabaseContract(BaseSqlContract):
                         await asyncio.wait({task})
                         if not task.cancelled():
                             self.assertIsNone(task.exception())
-                        # committed or not, every connection tells the same,
-                        # and a rollback on it takes nothing away
+                        # a row seen, then gone with a rollback, was of a
+                        # transaction left open; one that appears is of a
+                        # COMMIT the server was still at
                         seen = await self._get_names_of_each_connection()
                         names = await self._get_names()
-                        self.assertEqual(seen, [names] * len(seen))
-                        await self._run(delete)
+                        for rows in seen:
+                            self.assertEqual(set(rows) - set(names), set())
 
     async def test_a_transaction_holds_its_connection_alone(self) -> None:
         spans: list[tuple[float, float, object]] = []
