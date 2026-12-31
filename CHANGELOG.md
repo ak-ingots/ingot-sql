@@ -5,6 +5,16 @@ ingot-sql is rewritten from scratch starting with 0.7.0; versions up to
 
 <!-- towncrier release notes start -->
 
+## [0.18.0] - 2026-12-31
+### Added
+- The contract `SqlDatabaseContract` checks that rows written beside an error caught within a transaction are kept or told lost.
+
+### Changed
+- Moved on to ingots 0.43.
+
+### Fixed
+- `get_shard("")` of a `SqlShardedTable` is a table of no shard, no more named by a trailing `_`.
+
 ## [0.17.1] - 2026-12-26
 ### Fixed
 - The test of `SqlDatabaseContract` that cancels a transaction at many moments failed now
