@@ -31,7 +31,8 @@ class SqlStatementError(SqlError):
     """
     A statement unfit, found before the driver. A bug of its code. A
     :class:`~ingot_sql.sql.queries.BaseSqlQueriesUnit` refuses a name holding
-    what its driver cannot carry. A runner refuses a statement run while rows
+    what its driver cannot carry. A backend refuses more values than its server
+    takes. A runner refuses a statement run while rows
     are read, or rows read after their block. A
     :class:`~ingot_sql.sql.schema.SqlShardedTable` of no shard refuses to give
     its name.
@@ -58,11 +59,10 @@ class SqlStatementError(SqlError):
 
 class SqlDatabaseError(SqlError):
     """
-    An error of the driver, translated by the backend: the error of the
-    driver its cause, its code kept, ``SQLITE_ERROR``, ``1146``, ``42P01``.
-    Its text, which may hold a value of the statement, stays in the cause.
-    Raised as it is, a bug or a failure not to act on: a syntax, a table
-    missing.
+    An error of the driver, translated by the backend: the error of the driver its
+    cause, if there is one, its code kept, ``SQLITE_ERROR``, ``1146``, ``42P01``. Its
+    text, which may hold a value of the statement, stays in the cause. Raised as it is,
+    a bug or a failure not to act on: a syntax, a table missing.
     """
 
     args: tuple[str, str]

@@ -96,7 +96,7 @@ class SqlShardedTable(SqlTable):
     @t.override
     def get_name(self) -> str:
         """:raises SqlStatementError: the table is of no shard."""
-        if self._shard is None:
+        if not self._shard:
             raise SqlStatementError.for_name(f"{self.tbl_name}: of no shard", self)
         return f"{self.tbl_name}_{self._shard}"
 

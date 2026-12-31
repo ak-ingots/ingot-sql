@@ -117,6 +117,10 @@ class ShardedTableTestCase(unittest.TestCase):
             with self.subTest(other):
                 self.assertNotEqual(log.get_shard("1").who, log.get_shard(other).who)
 
+    def test_an_empty_key_is_no_shard(self) -> None:
+        with self.assertRaises(SqlStatementError):
+            Log().get_shard("").get_name()
+
     def test_a_table_of_no_shard_is_no_name(self) -> None:
         log = Log()
         log.get_shard("1")
