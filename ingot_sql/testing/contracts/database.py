@@ -52,11 +52,11 @@ class Name(BaseSqlName):
 class SqlDatabaseContract(BaseSqlContract):
     """
     The default database of a project: a transaction commits, rolls back on
-    an error and a cancellation, holds its connection alone; the ``queries``
-    of the database give statements the server reads as written, their values
-    bound and their names quoted; the rows stream; values that do not match
-    the text are an error of the database; the errors of the driver are those
-    of the core, by kind.
+    an error and a cancellation, never loses its rows in silence, holds its
+    connection alone; the ``queries`` of the database give statements the
+    server reads as written, their values bound and their names quoted; the
+    rows stream; values that do not match the text are an error of the
+    database; the errors of the driver are those of the core, by kind.
     """
 
     @abc.abstractmethod
@@ -103,6 +103,21 @@ class SqlDatabaseContract(BaseSqlContract):
                 await self._add(tx, "al", 30)
                 raise Failure()
         self.assertEqual(await self._get_names(), [])
+
+    async def test_rows_written_beside_an_error_caught_are_never_lost_in_silence(
+        self,
+    ) -> None:
+        async with self.db.transaction() as tx:
+            await self._add(tx, "al", 30)
+        kept = ["al", "bo"]
+        try:
+            async with self.db.transaction() as tx:
+                await self._add(tx, "bo", 30)
+                with contextlib.suppress(SqlIntegrityError):
+                    await self._add(tx, "al", 30)
+        except SqlDatabaseError:
+            kept = ["al"]
+        self.assertCountEqual(await self._get_names(), kept)
 
     async def test_a_cancellation_rolls_back(self) -> None:
         inserted = asyncio.Event()

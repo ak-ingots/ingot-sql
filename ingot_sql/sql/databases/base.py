@@ -229,6 +229,10 @@ class BaseSqlDatabase[ConnectionType, DialectType](Unit, Component):
 
     @abc.abstractmethod
     async def _commit(self, connection: ConnectionType) -> None:
+        """
+        Commits, or raises if the server has rolled the transaction back, or
+        would by this COMMIT: the rows of the block are never lost in silence.
+        """
         raise NotImplementedError(f"{type(self).__qualname__}._commit")
 
     @abc.abstractmethod

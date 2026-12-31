@@ -224,8 +224,9 @@ cancellation, a timeout too, that comes within the commit leaves unknown
 whether it was done: before trying again, look, or write so that twice is as
 once.
 An error of a statement is caught around the block, never within it to go on:
-after one, PostgreSQL refuses the statements that follow and turns the commit
-into a rollback, with no error:
+after any on PostgreSQL, after a deadlock on MySQL, the statements that follow
+and the commit are refused by a `SqlDatabaseError`, all of the block rolled
+back:
 
 ```python
 try:
@@ -478,7 +479,8 @@ a time. A list or an aggregate is the caller's, `[row async for row in rows]`;
 ### Errors
 
 Every error is a `SqlError`. Those of the driver are translated by their
-code, kept as `error.code`, the error of the driver their cause:
+code, kept as `error.code`, the error of the driver, if there is one, their
+cause:
 
 - `SqlIntegrityError`: a constraint refused the change, a unique key, a
   foreign key, a column not null, a check;
@@ -487,7 +489,8 @@ code, kept as `error.code`, the error of the driver their cause:
 - `SqlDatabaseError`: the rest of the driver, a syntax, a table missing.
 
 `SqlStatementError` is a statement unfit, found before the driver, by
-`quote_name` or a runner; `error.sql` is what was refused, the name or the
+`quote_name`, a runner or a backend, of more values than its server takes;
+`error.sql` is what was refused, the name or the
 bound statement. An error of the block of a transaction leaves it as it is. No
 error tells the values of its statement.
 
